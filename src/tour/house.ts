@@ -1,3 +1,4 @@
+import { exterior, facade } from './exterior'
 import { studio } from './studio'
 import { interiors } from './interiors'
 import { furnish, palette } from './living'
@@ -131,6 +132,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     pending=window.setTimeout(()=>{
       pending=0
       renderer.shadowMap.needsUpdate=true
+      outdoors.update(performance.now(),true)
       bounce.update(ease(.31,.45,last))
       if(width&&!settled&&last>.04)lighting.draw(ease(.35,.46,last))
     },110)
@@ -192,7 +194,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     bronze:new T.MeshStandardMaterial({metalness:.67,roughness:.31}),
     lawn:new T.MeshStandardMaterial({roughness:.98}),
     water:new T.MeshStandardMaterial({roughness:.13,metalness:.36,bumpMap:rock,bumpScale:.048}),
-    glass:new T.MeshStandardMaterial({transparent:true,opacity:.16,depthWrite:false,roughness:.1,metalness:.23}),
+    glass:new T.MeshPhysicalMaterial({transparent:true,opacity:.19,depthWrite:false,roughness:.065,metalness:.28,clearcoat:.88,clearcoatRoughness:.052,envMapIntensity:1.55}),
     lamp:new T.MeshBasicMaterial({toneMapped:false}),leaf:new T.MeshLambertMaterial(),
     round:new T.MeshStandardMaterial({roughness:.43}),
     soft:new T.MeshStandardMaterial({roughness:.64})
@@ -430,16 +432,16 @@ export function buildScene(canvas:HTMLCanvasElement){
     wall(6.74,5,.52,.2)
     windowBay(0,5,6.4,6,true)
     windowBay(5.13,5,2.7,3)
-    for(let j=0;j<11;j++)for(let k=0;k<5;k++){
-      const w=.76
-      box(-7+w*(k+.5),j*.282,5.115,w-.013,.271,.09+random()*.045,[0xe3cdaf,0xf3dfbf,0xe3ceae,0xf5e3c8][Math.floor(random()*4)],'tile')
-    }
+    facade(group.node,finishes,floor)
+    // Maintain the existing seed for plants and the drafting table.
+    for(let i=0;i<110;i++)random()
     for(const sx of [-6.26,-3.89]){
       box(sx,1.31,5.24,.135,.54,.14,metal)
       for(const sy of [1.31,1.81])box(sx,sy,5.24,.139,.037,.145,brass)
     }
     box(0,3.11,6.09,14.89,.055,.065,walnut,'wood')
-    for(let j=0;j<11;j++)box(3.39+j*.17,0,5.2,.075,clear,.24,oak,'wood')
+    const fins=decor.attach(group.node)
+    for(let j=0;j<11;j++)fins.slab(3.39+j*.17,clear/2,5.2,.075,clear,.24,finishes.walnut)
     for(let j=0;j<14;j++)box(-6.5+j,3.06,5.55,.11,.06,.11,0xffdea6,'lamp')
     for(let j=0;j<20;j++)box(-7.22+j*.76,3.075,5.49,.755,.064,1.16,oak,'wood')
     for(let j=0;j<4;j++)for(const x of [-5.5,-2,1,5.5])
@@ -624,7 +626,7 @@ export function buildScene(canvas:HTMLCanvasElement){
   box(0,-.14,0,130,.14,130,0xe5e8d4,'lawn')
   group=phase(-.48,.399,.48)
   assets.landscape(group.node)
-  for(let i=0;i<12;i++)box(0,0,7.05+i*.87,2.4,.026,.82,0xfff2dc,'tile')
+  const outdoors=exterior(group.node,finishes,contact)
   // The pool terrace and approach garden are visible from the balcony.
   for(const side of [-1,1]){
     // Enclose the garden, leaving the front walk open to the slatted gate.
@@ -649,13 +651,8 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
 
   }
-  box(-4.86,0,11.36,5.71,.105,6.04,marble,'stone')
-  box(-4.86,.105,11.36,5.25,.022,5.62,0x388c98,'water')
-  for(let j=0;j<3;j++)box(-3.1-j*.28,.131,9.12,.26,.016,1.03,0x9bd2c4)
   // Separate vehicle access beside the deck, with a continuous route to the street.
   const bay=5.44
-  for(let row=0;row<16;row++)for(let col=0;col<4;col++)
-    box(bay+(col-1.5)*.9,0,7.54+row*.7,.892,.043,.692,(col+row)%3?0xaca69a:0xbdb7ac,'tile')
   for(const side of [-1,1]){
     box(bay+side*1.53,.044,12.66,.046,.004,5.65,linen)
     box(bay+side*1.89,0,17.5,.18,2.04,.42,walnut,'wood')
@@ -667,7 +664,6 @@ export function buildScene(canvas:HTMLCanvasElement){
   contact(group.node,bay,12.66,3.19,5.84,.052)
   for(const x of [-.59,.59])for(const z of [-1.14,1.22])
     contact(group.node,bay+x,12.66+z,.73,.92,.053)
-  void assets.place(group.node,'/exterior-assets/free-cars/sedan.glb',[[bay,.043,12.66,2.025,1.49,4.53,0]])
   box(2.84,.03,11.2,1.44,.08,5.9,oak,'wood')
   box(2.84,.11,11,.99,.2,2.42,walnut,'wood')
   box(2.84,.31,11,.91,.12,2.35,linen)
@@ -747,7 +743,15 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
     return T.MathUtils.lerp(a[k],b[k],u*u*(3-2*u))+duration*u*(1-u)*((1-u)*slope(i)-u*slope(i+1))
   }
-  let width=0,height=0,last=-1
+  let width=0,height=0,last=-1,waves=0
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+  function ripple(){
+    if(document.hidden||reduced.matches||settled||pending||!width)return
+    const bounds=canvas.getBoundingClientRect()
+    if(bounds.bottom<=0||bounds.top>=innerHeight)return
+    outdoors.update(performance.now(),false)
+    lighting.draw(1)
+  }
   function render(progress:number,w:number,h:number){
     const p=Math.min(1,progress*1.9), time=progress*100
     if(w<=0||h<=0)return
@@ -818,6 +822,16 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
     fog.near=Math.max(20,eye.length()+9)
     fog.far=fog.near+65
+    const outside=Math.max(ease(.38,.45,p)*(1-ease(27,31,time)),ease(95,98,time))
+    sun.color.set(0xffe2bc).lerp(new T.Color(0xffcb8f),outside)
+    sun.intensity=4.7-1.27*outside
+    light.intensity=1.14-.37*outside
+    fog.near-=outside*8
+    fog.far-=outside*12
+    outdoors.update(performance.now(),true)
+    const animate=!reduced.matches&&((time>21&&time<24.2)||time>97.8)
+    if(animate&&!waves)waves=window.setInterval(ripple,1000/20)
+    if(!animate&&waves){clearInterval(waves);waves=0}
     const previous=last
     last=p
     bounce.update(ease(.31,.45,p))
@@ -834,6 +848,8 @@ export function buildScene(canvas:HTMLCanvasElement){
     },145)
   }
   function dispose(){
+    clearInterval(waves)
+    outdoors.dispose()
     clearTimeout(settled)
     clearTimeout(pending)
     assets.dispose()

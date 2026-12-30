@@ -189,12 +189,21 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
         const h=5.2+1.4*Math.cos(i*3.77)+i*.37
         trees.push([sign*(12.8+Math.sin(i*4)),0,i*5.2-15,h*.86,h,h*.84,i*4.3])
       }
+      for(let i=0;i<15;i++){
+        const height=6.2+2.2*Math.cos(i*1.6)+i%4
+        trees.push([(i-7)*4.37,0,sign*(28.4+Math.sin(i*2.88)*3),height*.95,height,height*.87,1.3*i])
+        if(i%2===0)trees.push([sign*(13+i*.57),0,18.5+Math.sin(i)*4,height,height*1.1,height,i])
+      }
       for(let i=0;i<6;i++){
         const h=5.8+Math.cos(i*3.25)*2
         trees.push([sign*(4.1+4*i),0,sign>0?24.5+2*Math.sin(i*3.65):-18.8,h,h*1.13,h,i*2.5])
       }
+      for(let i=0;i<19;i++){
+        const h=2.5+Math.sin(i*2)
+        shrubs.push([(i-9)*2.09,0,sign*23,h*1.8,h,h*1.43,i*.73])
+      }
       for(let i=0;i<11;i++){
-        shrubs.push([sign*(2.55+i*.5),.01,5.9+.35*Math.sin(i*4),1.22,.75+.36*Math.cos(i*1.5),1.18,i*3.3])
+        shrubs.push([sign*(2.98+i*.457),.01,5.9+.35*Math.sin(i*4),1.22,.75+.36*Math.cos(i*1.5),1.18,i*3.3])
         if(sign<0||i<2||i>8)shrubs.push([sign*(1.86+i*.8),.01,15.4,1.7,1.1+.27*Math.sin(i),1.4,i*2])
       }
     }
