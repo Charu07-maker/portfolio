@@ -1,3 +1,5 @@
+import { roomLight } from './roomLight'
+import { print, daylight, surroundings, contactShadows, duvet, woven, cushionShape, joineryShape } from './finishes'
 import * as T from 'three'
 
 export const clamp=(n:number)=>Math.max(0,Math.min(n,1))
@@ -19,7 +21,7 @@ function wing(upper:number,side:number){
   return upper && side<0 ? [-2.65,-1.45,-2.86,.05] : [side*4.1,0,-2.86,4.14]
 }
 type Mark=[number,number,number,number,'wall'|'detail'|'glass']
-type Surface='matte'|'glass'|'lamp'|'wood'|'stone'|'leaf'|'round'|'soft'
+type Surface='counter'|'upholstery'|'lawn'|'water'|'bronze'|'tile'|'rug'|'matte'|'glass'|'lamp'|'wood'|'stone'|'leaf'|'round'|'soft'
 type Batch={matrix:T.Matrix4,color:number}
 type Phase={node:T.Group,from:number,to:number,batches:Map<Surface,Batch[]>}
 
@@ -113,33 +115,57 @@ function blueprint(marks:Mark[],floor:number){
 
 export function buildScene(canvas:HTMLCanvasElement){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
+  renderer.toneMapping=T.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.09
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(52,1,.025,220)
+  const lighting=daylight(renderer,scene,camera)
+  let pending=0,settled=0
+  const refresh=()=>{
+    clearTimeout(pending)
+    pending=window.setTimeout(()=>{
+      pending=0
+      renderer.shadowMap.needsUpdate=true
+      bounce.update(ease(.31,.45,last))
+      if(width&&!settled&&last>.04)lighting.draw(ease(.35,.46,last))
+    },110)
+  }
+  const bounce=roomLight(refresh)
+  const assets=surroundings(scene,refresh)
+  const contact=contactShadows()
   scene.background=new T.Color(0xf7e7cc)
   const fog=scene.fog=new T.Fog(0xffedd1,23,72)
-  const light=new T.HemisphereLight(0xfff6ec,0xffe1c9,1.8)
+  const light=new T.HemisphereLight(0xeef6ff,0xf7dbc6,1.14)
   scene.add(light)
-  const sun=new T.DirectionalLight(0xffecd0,2.15)
-  sun.position.set(-10,15,9)
+  const sun=new T.DirectionalLight(0xffe2bc,4.7)
+  sun.position.set(-4.5,5.8,16)
   sun.castShadow=true
   Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:.5,far:48})
   sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.mapSize.set(1536,1536);sun.shadow.normalBias=.018;sun.shadow.bias=-.0002
+  sun.shadow.mapSize.set(1536,1536);sun.shadow.radius=2.2;sun.shadow.normalBias=.012;sun.shadow.bias=-.0002
   scene.add(sun)
   const lamps:T.PointLight[]=[]
-  for(const y of [2.43,level+2.43])for(const [x,z] of [[-2,2],[0,-3],[3,2],[-5.5,2],[5.5,2]]){
+  for(const [x,z] of [[-2,2],[0,-3],[3,2],[-5.5,2],[5.5,2]]){
     const l=new T.PointLight(0xffdcaa,7,7,1.65)
-    l.position.set(x,y,z);lamps.push(l);scene.add(l)
+    l.position.set(x,2.43,z);lamps.push(l);scene.add(l)
   }
   let seed=712
   const random=()=> (seed=seed*16807%2147483647)/2147483647
+  const fabric=woven()
   const wood=texture(1024,512,c=>{
     c.fillStyle='#f1e7db';c.fillRect(0,0,1024,512)
-    for(let i=0;i<5300;i++){
-      c.fillStyle=random()<.5?'#582b1421':'#fffadb36'
-      c.fillRect(random()*1300-300,random()*512,random()*350,random()*2)
+    for(let i=0;i<2800;i++){
+      const y=random()*512,x=random()*1400-350
+      c.strokeStyle=random()<.5?'#5b2b1630':'#fff9ec61'
+      c.lineWidth=random()*1.6
+      c.beginPath()
+      for(let j=0;j<400;j+=5){
+        const u=x+j
+        c.lineTo(u,y+2.4*Math.sin(u*.024+y*.12)+4*Math.sin(u*.008+y*.08)+.6*random())
+      }
+      c.stroke()
     }
   })
   const rock=texture(512,512,c=>{
@@ -149,16 +175,33 @@ export function buildScene(canvas:HTMLCanvasElement){
       c.fillRect(random()*512,random()*512,random()*6,random()*4)
     }
   })
+  const oakFloor=assets.scan('oak_wood_planks',.86)
   const materials={
-    matte:new T.MeshLambertMaterial(),wood:new T.MeshLambertMaterial({map:wood}),
-    stone:new T.MeshLambertMaterial({map:rock}),
-    glass:new T.MeshPhongMaterial({transparent:true,opacity:.19,depthWrite:false,shininess:90}),
-    lamp:new T.MeshBasicMaterial(),leaf:new T.MeshLambertMaterial(),
-    round:new T.MeshLambertMaterial(),soft:new T.MeshLambertMaterial()
+    counter:assets.scan('marble_01',.74),
+    matte:new T.MeshStandardMaterial({roughness:.84}),
+    wood:new T.MeshStandardMaterial({map:wood,bumpMap:wood,bumpScale:.003,roughness:.48}),
+    stone:new T.MeshStandardMaterial({map:rock,bumpMap:rock,bumpScale:.008,roughness:.56}),
+    tile:new T.MeshStandardMaterial({roughness:.79}),
+    upholstery:new T.MeshStandardMaterial({map:fabric,bumpMap:fabric,bumpScale:.008,roughness:.95}),
+    rug:new T.MeshStandardMaterial({map:fabric,bumpMap:fabric,bumpScale:.022,roughness:1}),
+    bronze:new T.MeshStandardMaterial({metalness:.67,roughness:.31}),
+    lawn:new T.MeshStandardMaterial({roughness:.98}),
+    water:new T.MeshStandardMaterial({roughness:.13,metalness:.36,bumpMap:rock,bumpScale:.048}),
+    glass:new T.MeshStandardMaterial({transparent:true,opacity:.16,depthWrite:false,roughness:.1,metalness:.23}),
+    lamp:new T.MeshBasicMaterial({toneMapped:false}),leaf:new T.MeshLambertMaterial(),
+    round:new T.MeshStandardMaterial({roughness:.43}),
+    soft:new T.MeshStandardMaterial({roughness:.64})
   }
-  const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(.5,16,12)
-  const shapes={matte:cube,wood:cube,glass:cube,stone:cube,lamp:cube,
-    leaf:new T.IcosahedronGeometry(.5,1),round:new T.CylinderGeometry(.5,.5,1,24),soft:ball}
+  for(const mat of [oakFloor,materials.wood,materials.stone,materials.matte,materials.rug,materials.upholstery,materials.round,materials.counter,materials.bronze,materials.soft])bounce.illuminate(mat)
+  assets.surface(materials.lawn,'lawn-Diffuse.jpg',37)
+  assets.surface(materials.lawn,'lawn-nor_gl.jpg',37,true)
+  assets.surface(materials.tile,'concrete_floor_02-Diffuse.jpg',1)
+  assets.surface(materials.tile,'concrete_floor_02-nor_gl.jpg',1,true)
+  assets.surface(materials.matte,'painted_plaster_wall-nor_gl.jpg',2,true)
+  const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(.5,20,14)
+  const shapes={counter:joineryShape(),matte:cube,wood:joineryShape(),glass:cube,stone:cube,lamp:cube,
+    bronze:cube,lawn:cube,tile:cube,water:cube,rug:cube,upholstery:cushionShape(),
+    leaf:new T.SphereGeometry(.5,9,6),round:new T.CylinderGeometry(.5,.5,1,32),soft:ball}
   const phases:Phase[]=[]
   function phase(y:number,from:number,to:number):Phase{
     const node=new T.Group()
@@ -169,6 +212,10 @@ export function buildScene(canvas:HTMLCanvasElement){
   const marks:Mark[][]=[[],[]]
   let floor=0,group=phase(-.46,0,0)
   function box(x:number,y:number,z:number,w:number,h:number,d:number,color:number,surface:Surface='matte',angle=0,roll=0){
+    if(w>.075&&h>.06&&d>.075&&Math.abs(x)<7.2&&Math.abs(z)<5.2&&surface!=='glass'&&surface!=='leaf'){
+      bounce.boxes.push([x,y+group.node.position.y,z,w,h,d])
+    }
+    if(surface==='matte'&&(color===metal||color===brass))surface='bronze'
     const matrix=new T.Matrix4().compose(new T.Vector3(x,y+h/2,z),
       new T.Quaternion().setFromEuler(new T.Euler(0,angle,roll)),new T.Vector3(w,h,d))
     if(!group.batches.has(surface))group.batches.set(surface,[])
@@ -179,6 +226,7 @@ export function buildScene(canvas:HTMLCanvasElement){
   }
   function wall(x:number,z:number,w:number,d:number){
     outline(x,z,w,d,'wall')
+    contact(group.node,x,z,w+.48,d+.48)
     box(x,0,z,w,clear,d,plaster)
     box(x,.015,z,w+.025,.11,d+.025,walnut,'wood')
     box(x,clear-.09,z,w+.04,.09,d+.04,linen)
@@ -196,11 +244,12 @@ export function buildScene(canvas:HTMLCanvasElement){
       box(x-w/2+(i+.5)*w/n,.055,z,w/n,H-.11,.025,0x88b8bd,'glass')
   }
   function plant(x:number,z:number,size=1){
+    contact(group.node,x,z,size*.8,size*.8)
     box(x,0,z,.42*size,.46*size,.42*size,0xb6815f,'round')
     box(x,.45*size,z,.39*size,.03*size,.39*size,walnut,'round')
-    for(let i=0;i<11;i++){
+    for(let i=0;i<24;i++){
       const a=i*2.4,r=(.1+random()*.22)*size
-      box(x+Math.cos(a)*r,.34*size,z-Math.sin(a)*r,.21*size,(.55+random()*.68)*size,.11*size,
+      box(x+Math.cos(a)*r,.34*size,z-Math.sin(a)*r,.21*size,(.55+random()*.68)*size,.034*size,
         [0x3e6338,0x657d43,0x294e3e][i%3],'leaf',a,-.3-r)
     }
   }
@@ -209,54 +258,84 @@ export function buildScene(canvas:HTMLCanvasElement){
     const dz=primary?0:-1.42
     const head=primary?4.02:.4,sign=primary?-1:1
     const fabric=primary?moss:floor?0xa15d42:0x587485
-    box(x,.015,2.92+dz,2.55,.02,2.93,0xd4b998,'stone')
+    box(x,.015,2.92+dz,2.55,.02,2.93,0xc9baa5,'rug')
     for(let j=0;j<22;j++)box(x-1.22+j*.116,.09,head-sign*.13,.085,2.69,.052,oak,'wood')
     box(x,1.35,head-sign*.04,1.55,.94,.06,walnut)
     box(x,1.4,head,1.45,.84,.04,linen)
-    box(x-.21,1.51,head+sign*.03,.61,.61,.036,fabric,'soft')
-    box(x+.31,1.58,head+sign*.04,.38,.38,.033,0xd49b68,'soft')
-    box(x,.645,head+sign*1.81,1.84,.04,.29,linen)
-    for(let j=0;j<3;j++)box(x,.688,head+sign*(1.72+.09*j),1.84,.006,.013,brass)
+    print(group.node,primary?4:floor?2:3,x,1.82,head+sign*.026,1.28,.71,primary?Math.PI:0)
+    duvet(group.node,x,head,sign,fabric,materials.upholstery.map!)
+    contact(group.node,x,2.92+dz,2.75,2.96,.038)
     outline(x,2.92+dz,1.88,2.2)
     box(x,0,2.92+dz,1.88,.3,2.2,oak,'wood')
-    box(x,.3,2.92+dz,1.82,.26,2.15,linen)
-    box(x,.55,head+sign*1.52,1.85,.09,1.3,fabric)
+    box(x,.3,2.92+dz,1.82,.26,2.15,linen,'upholstery')
     box(x,.12,head,2,.99,.09,walnut,'wood')
     for(const side of [-1,1]){
       outline(x+side*.44,head+sign*.39,.77,.42)
-      box(x+side*.44,.56,head+sign*.39,.86,.25,.48,plaster,'soft')
+      box(x+side*.44,.56,head+sign*.29,.85,.32,.49,plaster,'upholstery',side*.065)
+      box(x+side*.38,.62,head+sign*.58,.66,.35,.26,linen,'upholstery',-side*.1,.055*side)
+      box(x+side*1.15,.706,head+sign*.25,.22,.018,.22,0xffd796,'lamp')
       box(x+side*1.15,0,head+sign*.25,.34,.46,.42,oak,'wood')
       box(x+side*1.15,.46,head+sign*.25,.06,.35,.06,brass,'round')
       box(x+side*1.15,.71,head+sign*.25,.27,.24,.27,linen,'round')
     }
   }
   function lounge(){
-    box(-1.7,.008,1.67,3.9,.02,3.45,0xbeb198,'stone')
+    box(-1.7,.008,1.67,3.9,.02,3.45,0xbeb198,'rug')
     for(const side of [-1,1])box(-1.7+side*1.84,.029,1.67,.026,.003,3.39,walnut)
     outline(-3.24,1.65,.97,3.12)
-    box(-3.24,.03,1.65,.97,.29,3.12,moss)
-    box(-3.65,.25,1.65,.22,.65,3.1,moss)
-    for(let j=0;j<3;j++){
-      const z=.68+j*.98
-      outline(-3.18,z,.8,.96)
-      box(-3.16,.32,z,.78,.18,.96,0x83917a)
-      box(-3.48,.44,z,.22,.5,.94,0x72816c,'matte',0,-.11)
-      box(-3.32,.5,z,.34,.51,.52,j===1?linen:0xc67449,'soft')
+    contact(group.node,-3.24,1.65,1.83,4.05,.036)
+    contact(group.node,-1.6,1.64,1.68,1.68,.036)
+    const furniture=group
+    const sofa=phase(0,furniture.from,furniture.to)
+    group=sofa
+    box(-3.24,.08,1.65,1.05,.36,3.12,0x85856e,'upholstery')
+    box(-3.65,.25,1.65,.22,.65,3.1,0x85856e,'upholstery')
+    group=furniture
+    void assets.place(group.node,'/tour/materials/sofa_02/model.gltf',
+      [[-3.28,.033,1.65,3.04,1.02,1.07,Math.PI/2]],undefined,()=>sofa.node.removeFromParent())
+    for(let j=0;j<3;j++)outline(-3.18,.68+j*.98,.8,.96)
+    outline(-1.6,1.64,.78,1.47)
+    group=phase(0,furniture.from,furniture.to)
+    const temporaryTable=group.node
+    box(-1.6,.036,1.64,.54,.36,.96,walnut,'wood')
+    box(-1.6,.396,1.64,.78,.056,1.47,marble,'counter')
+    group=furniture
+    void assets.place(group.node,'/tour/materials/modern_coffee_table_01/model.gltf',
+      [[-1.6,.038,1.64,.78,.414,1.47,0]],undefined,()=>temporaryTable.removeFromParent())
+    group=phase(0,furniture.from,furniture.to)
+    const temporaryVase=group.node
+    box(-1.7,.452,1.35,.15,.29,.15,linen,'round')
+    group=furniture
+    void assets.place(group.node,'/tour/materials/ceramic_vase_01/model.gltf',
+      [[-1.7,.453,1.35,.17,.31,.17,.5]],undefined,()=>temporaryVase.removeFromParent())
+    for(let i=0;i<11;i++){
+      const a=i*2.4
+      box(-1.7+.055*Math.cos(a),.71,1.35-.055*Math.sin(a),.006,.31,.006,moss,'round',a,-.31)
+      box(-1.7+.118*Math.cos(a),.95,1.35-.118*Math.sin(a),.042,.15,.014,moss,'leaf',a,-.56)
     }
-    for(const z of [.14,3.16])box(-3.22,.25,z,.94,.42,.14,moss)
-    outline(-1.6,1.64,1.13,1.13)
-    box(-1.6,.04,1.64,.65,.35,.65,walnut,'round')
-    box(-1.6,.39,1.64,1.13,.07,1.13,marble,'round')
-    box(-1.5,.46,1.8,.34,.055,.23,moss,'matte',.24)
-    box(-1.75,.46,1.45,.18,.29,.18,0xa25f41,'round')
+    box(-1.5,.453,1.91,.32,.022,.235,walnut,'wood',.18)
+    box(-1.5,.478,1.91,.30,.025,.215,linen,'matte',.18)
+    box(-1.5,.505,1.91,.272,.024,.21,moss,'matte',-.12)
+    void assets.place(group.node,'/tour/materials/potted_plant_02/model.gltf',
+      [[-3.48,.012,-.78,.86,1.37,.85,1.2],[-3.27,.96,-4.49,.43,.51,.4,-.5]])
     for(let i=0;i<3;i++){
       box(-3.95,1.28,.52+i*1.06,.055,1.13,.84,walnut)
-      box(-3.916,1.32,.52+i*1.06,.025,1.05,.76,[0xb76746,0x968466,0x48665e][i])
-      box(-3.89,1.57,.52+i*1.06,.02,.51,.51,linen,'soft')
+      box(-3.916,1.32,.52+i*1.06,.025,1.05,.76,linen)
+      print(group.node,i,-3.902,1.837,.52+i*1.06,.65,.90,Math.PI/2)
     }
-    plant(-3.63,-.71,.88)
+
   }
   function kitchen(){
+    contact(group.node,-1,-1.66,4.62,1.81)
+    contact(group.node,-.85,-4.53,6.1,1.38)
+    for(let i=0;i<7;i++){
+      const x=-2.83+i*.072
+      box(x,.955,-4.54,.065,.21+(i%3)*.055,.27,[moss,linen,walnut][i%3])
+    }
+    for(let i=0;i<3;i++){
+      box(.69+i*.29,.955,-4.62,.207,.23+i*.044,.207,linen,'round')
+      box(.69+i*.29,1.185+i*.044,-4.62,.22,.032,.22,oak,'round')
+    }
     outline(-.85,-4.53,5.4,.68)
     for(let i=0;i<9;i++){
       const x=-3.25+.6*i
@@ -264,23 +343,35 @@ export function buildScene(canvas:HTMLCanvasElement){
       box(x,.76,-4.18,.26,.024,.032,brass)
       box(x,1.68,-4.69,.593,1.23,.39,walnut,'wood')
     }
-    box(-.85,.89,-4.51,5.45,.065,.74,marble,'stone')
-    box(-.85,.95,-4.87,5.45,.74,.07,marble,'stone')
+    box(-.85,.89,-4.51,5.45,.065,.74,0xffffff,'counter')
+    box(-.85,.95,-4.87,5.45,.74,.07,0xffffff,'counter')
     box(-.85,1.65,-4.55,5.41,.024,.035,0xffcd86,'lamp')
     box(-1.15,.958,-4.48,.8,.014,.4,metal)
+    box(-1.15,.976,-4.48,.73,.005,.35,0x393d3e,'bronze')
     box(-1.15,.97,-4.7,.035,.38,.035,brass,'round')
     box(-1.15,1.32,-4.56,.035,.034,.3,brass)
+    box(-1.15,1.23,-4.42,.044,.11,.044,brass,'round')
     outline(-1,-1.66,3.7,1.1)
     box(-1,0,-1.66,3.42,.93,.89,walnut,'wood')
+    for(const side of [-1,1])box(-1+side*1.81,.01,-1.66,.08,.923,1.10,0xffffff,'counter')
     for(let j=0;j<43;j++)box(-2.68+j*.08,.04,-1.2,.042,.87,.05,oak,'wood')
-    box(-1,.93,-1.66,3.7,.085,1.1,marble,'stone')
+    box(-1,.93,-1.66,3.7,.085,1.1,0xffffff,'counter')
     box(-1.8,1.017,-1.78,.85,.016,.5,metal)
+    for(const x of [-2.01,-1.59])for(const z of [-1.89,-1.67]){
+      box(x,1.033,z,.196,.004,.196,0x636866,'round')
+      box(x,1.037,z,.183,.002,.183,0x1e1d1a,'round')
+    }
+    box(.24,1.019,-1.65,.49,.086,.49,walnut,'round')
     for(let j=0;j<3;j++){
       const x=-2.13+j*1.1
       outline(x,-.69,.45,.45)
+      contact(group.node,x,-.69,.76,.76)
       box(x,0,-.69,.33,.045,.33,metal,'round')
       box(x,.04,-.69,.07,.61,.07,metal,'round')
       box(x,.65,-.69,.45,.08,.45,oak,'round')
+      box(x,.73,-.69,.445,.068,.445,0x725244,'round')
+      box(x,.25,-.56,.36,.025,.024,brass)
+      for(const dx of [-.17,.17])box(x+dx,.25,-.63,.022,.42,.022,metal,'round')
       box(x,2.28,-1.66,.018,.86,.018,metal,'round')
       box(x,2.13,-1.66,.35,.23,.35,brass,'round')
       box(x,2.11,-1.66,.32,.028,.32,0xffdf9d,'lamp')
@@ -295,8 +386,13 @@ export function buildScene(canvas:HTMLCanvasElement){
     // Leave a clear opening over the full run of stairs.
     function slab(x:number,z:number,w:number,d:number){
       box(x,0,z,w,depth,d,marble)
-      const boards=Math.ceil(d/.24)
-      for(let i=0;i<boards;i++)box(x,depth,z-d/2+d*(i+.5)/boards,w,.009,d/boards-.004,i%3===0?0xe3bc90:0xdcb18a,'wood')
+      const boards=new T.PlaneGeometry(w,d).rotateX(-Math.PI/2)
+      const uv=boards.getAttribute('uv'),xyz=boards.getAttribute('position')
+      for(let i=0;i<uv.count;i++)uv.setXY(i,(xyz.getX(i)+x)/2.8,(xyz.getZ(i)+z)/2.8)
+      const finish=new T.Mesh(boards,oakFloor)
+      finish.receiveShadow=true
+      finish.position.set(x,depth+.008,z)
+      group.node.add(finish)
     }
     if(!floor)slab(0,0,14.2,10.2)
     else {
@@ -356,8 +452,13 @@ export function buildScene(canvas:HTMLCanvasElement){
     windowBay(5.13,5,2.7,3)
     for(let j=0;j<11;j++)for(let k=0;k<5;k++){
       const w=.76
-      box(-7+w*(k+.5),j*.282,5.115,w-.013,.271,.09+random()*.045,[0xb5997c,0xd0b18c,0xbda489,0xc9b695][Math.floor(random()*4)],'stone')
+      box(-7+w*(k+.5),j*.282,5.115,w-.013,.271,.09+random()*.045,[0xe3cdaf,0xf3dfbf,0xe3ceae,0xf5e3c8][Math.floor(random()*4)],'tile')
     }
+    for(const sx of [-6.26,-3.89]){
+      box(sx,1.31,5.24,.135,.54,.14,metal)
+      for(const sy of [1.31,1.81])box(sx,sy,5.24,.139,.037,.145,brass)
+    }
+    box(0,3.11,6.09,14.89,.055,.065,walnut,'wood')
     for(let j=0;j<11;j++)box(3.39+j*.17,0,5.2,.075,clear,.24,oak,'wood')
     for(let j=0;j<14;j++)box(-6.5+j,3.06,5.55,.11,.06,.11,0xffdea6,'lamp')
     for(let j=0;j<20;j++)box(-7.22+j*.76,3.075,5.49,.755,.064,1.16,oak,'wood')
@@ -426,9 +527,12 @@ export function buildScene(canvas:HTMLCanvasElement){
       box(5.48,1.03,.72,.92,.52,.055,metal)
       plant(6.38,2.7)
       outline(5.42,1.92,.68,.68)
-      box(5.42,0,1.92,.09,.49,.09,metal)
-      box(5.42,.49,1.92,.68,.1,.68,moss)
-      box(5.42,.58,2.23,.68,.64,.09,moss)
+      contact(group.node,5.42,1.92,1.36,1.36)
+      void assets.place(group.node,'/interior-assets/armchair/model.glb',[[5.42,.013,1.92,.72,.94,.78,Math.PI-.22]])
+      box(5.48,.838,1,.47,.028,.155,metal)
+      box(5.48,.842,.72,.37,.033,.21,metal)
+      for(let i=0;i<14;i++)box(4.67+.115*i,1.56,.13,.11,.22+.11*Math.sin(i*4),.25,[moss,linen,walnut,oak][i%4])
+      box(5.48,1.51,.17,1.94,.05,.3,oak,'wood')
     }
     for(const x of [-5.55,5.55]){
       if(!floor&&x>0){
@@ -497,6 +601,7 @@ export function buildScene(canvas:HTMLCanvasElement){
   }
   group=phase(2*level-.26,.345,.412)
   box(0,0,0,14.95,.31,12.19,marble)
+  box(0,.055,6.104,14.95,.045,.033,metal)
   box(0,.31,0,14.52,.04,11.7,metal)
   box(0,.35,-.52,11.4,.34,8.9,oak,'wood')
   box(0,.69,-.52,11.84,.24,9.34,marble,'stone')
@@ -519,28 +624,22 @@ export function buildScene(canvas:HTMLCanvasElement){
   }
   const garden=phase(-.48,.36,.48)
   group=garden
-  box(0,-.14,0,130,.14,130,0x768758,'stone')
+  box(0,-.14,0,130,.14,130,0xe5e8d4,'lawn')
   group=phase(-.48,.399,.48)
-  for(let i=0;i<14;i++)box(0,0,7.05+i*.87,2.4,.026,.82,0xd4c6ad,'stone')
-  for(const side of [-1,1]){
-    for(let j=0;j<18;j++){
-      const x=side*(2.8+random()*4.5),z=5.55+random()*1.15
-      box(x,.01,z,.7+random()*.6,.35+random()*.7,.86,j%2?0x516832:0x798346,'leaf')
-    }
-    for(let j=0;j<14;j++){
-      const x=j*2.5-16
-      if(side===1&&Math.abs(x)<2)continue
-      box(x,0,side*16,.28,4,.28,walnut,'round')
-      box(x,1.2,side*16,4.2,3+random()*3,3.8,j%2?0x80905a:0x4f6c46,'leaf')
-    }
-    for(let j=0;j<15;j++){
-      const x=side*(8.6+random()*6),z=j*2.35-15
-      box(x,0,z,.29,4,.29,walnut,'round')
-      for(let k=0;k<4;k++)box(x+random()*1.9-1,2+random()*2,z+random()*2,3.3,3+random()*3,3.5,[0x577046,0x829653,0x425e38][k%3],'leaf')
-    }
-  }
+  assets.landscape(group.node)
+  for(let i=0;i<12;i++)box(0,0,7.05+i*.87,2.4,.026,.82,0xfff2dc,'tile')
   // The pool terrace and approach garden are visible from the balcony.
   for(const side of [-1,1]){
+    // Enclose the garden, leaving the front walk open to the slatted gate.
+    box(side*9,0,17.5,15.3,1.88,.29,0xbdae94,'stone')
+    box(side*9,1.88,17.5,15.45,.09,.37,walnut,'wood')
+    box(side*9.28,0,0,.25,1.65,35,0xbcae94,'stone')
+    box(side*9.28,1.65,0,.33,.065,35,walnut,'wood')
+    box(side*1.46,0,17.44,.38,2.25,.44,0xa18c77,'stone')
+    box(side*1.46,1.39,17.19,.15,.43,.09,metal)
+    box(side*1.46,1.43,17.14,.085,.34,.012,0xffdfac,'lamp')
+    for(let j=0;j<12;j++)box(side*(.065+.105*j),.065,17.39,.09,1.91,.08,oak,'wood')
+    for(const y of [.18,1.82])box(side*.645,y,17.46,1.27,.09,.07,metal)
     box(side*1.43,.014,11,.24,.18,8.5,marble,'stone')
     for(let j=0;j<7;j++){
       const z=7.48+j*1.2
@@ -548,13 +647,10 @@ export function buildScene(canvas:HTMLCanvasElement){
       box(side*1.72,.46,z,.13,.11,.13,0xffd196,'lamp')
       box(side*1.72,.57,z,.15,.035,.15,metal)
     }
-    box(side*5.16,0,14.98,7,.91,.82,0x4c643b,'leaf')
+
   }
   box(-4.86,0,11.36,5.71,.105,6.04,marble,'stone')
-  box(-4.86,.105,11.36,5.25,.022,5.62,0x409b9d,'stone')
-  for(let j=0;j<62;j++){
-    box(-7.16+4.55*random(),.128,8.68+random()*5.28,.16+random()*.38,.006,.012,0x86c8c1)
-  }
+  box(-4.86,.105,11.36,5.25,.022,5.62,0x388c98,'water')
   for(let j=0;j<3;j++)box(-3.1-j*.28,.131,9.12,.26,.016,1.03,0x9bd2c4)
   box(5,.03,11.2,5.7,.08,5.9,oak,'wood')
   for(let j=0;j<3;j++){
@@ -562,9 +658,6 @@ export function buildScene(canvas:HTMLCanvasElement){
     box(x,.12,11,.99,.2,2.42,walnut,'wood')
     box(x,.32,11,.91,.12,2.35,linen)
     box(x,.44,10.17,.82,.19,.47,moss,'soft')
-  }
-  for(let j=0;j<13;j++){
-    box(-24+j*4,-2,29+random()*9,12,6+random()*6,11,0x92a88c,'leaf')
   }
   for(const phase of phases){
     for(const [surface,items] of phase.batches){
@@ -576,9 +669,10 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
     phase.batches.clear()
   }
+  bounce.bake()
   const table=new T.Group();scene.add(table)
   function flat(map:T.Texture,w:number,d:number,y:number){
-    const mesh=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map}))
+    const mesh=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map,toneMapped:false}))
     mesh.rotation.x=-Math.PI/2;mesh.position.y=y;table.add(mesh);return mesh
   }
   const desktop=texture(2048,1024,c=>{
@@ -612,7 +706,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     [34.8,-3.47,4.14,-90,-5],[35.6,-4.61,4.14,-88,-5],
     [37,-5.49,4.24,-5,-12],[38,-5.39,4.12,35,-16],
     [39,-4.53,4.14,90,-6],[40,-3.46,4.14,86,-6],
-    [42,-.14,3.55,-35,-14],[43,.43,2.13,-54,-12],
+    [42,-.14,3.55,-41,-13],[43,.43,2.13,-54,-12],
     [45,.54,.56,-28,-10],[46,.51,.01,-21,-11],
     [48,.62,2.67,48,-4],[49,1.59,4.14,90,-6],
     [50,3.62,4.14,90,-6],[50.8,4.57,4.14,82,-7],
@@ -648,13 +742,14 @@ export function buildScene(canvas:HTMLCanvasElement){
     const p=Math.min(1,progress*1.9), time=progress*100
     if(w<=0||h<=0)return
     if(width!==w||height!==h){
+      last=-1
       width=w;height=h
-      renderer.setPixelRatio(Math.min(1.6,devicePixelRatio,Math.sqrt(2500000/(w*h))))
+      renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,Math.sqrt(1750000/(w*h))))
       renderer.setSize(w,h,false)
     }
     const ratio=w/h,portrait=ratio<1.15
     camera.aspect=ratio
-    camera.fov=52+18*ease(.49,.605,p)
+    camera.fov=52+13*ease(.49,.605,p)
     camera.updateProjectionMatrix()
     const settle=ease(.002,.132,p)
     const startHeight=portrait?Math.max(46,24/ratio):Math.max(25,50/ratio)
@@ -680,7 +775,12 @@ export function buildScene(canvas:HTMLCanvasElement){
       const x=sample(time,1,walk),z=sample(time,2,walk)
       const y=1.63+(time>=75.8?level:0)
       eye.set(x,time<32?1.17+.46*ease(30,32,time):y,z)
-      const yaw=T.MathUtils.degToRad(sample(time,3,walk)),pitch=T.MathUtils.degToRad(sample(time,4,walk))
+      // Ease changes of gaze without changing the lens position at narrow doors.
+      const look=(axis:number)=>{
+        const r=Math.min(.44,Math.abs(time-57),Math.abs(time-75.8),time-30,100-time)
+        return (sample(time-r,axis,walk)+2*sample(time,axis,walk)+sample(time+r,axis,walk))*.25
+      }
+      const yaw=T.MathUtils.degToRad(look(3)),pitch=T.MathUtils.degToRad(look(4))
       aim.copy(eye).add(new T.Vector3(Math.sin(yaw),Math.tan(pitch),-Math.cos(yaw)))
     }
     if(time>=57&&time<=75.8){
@@ -698,14 +798,35 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
     garden.node.scale.x=garden.node.scale.z=ease(.36,.399,p)
     doors.forEach((door,i)=>door.position.x=(i%2?1:-1)*1.05*(i<2?ease(.528,.595,p):ease(94.8,97.65,time)))
-    lamps.forEach((l,i)=>l.intensity=4.25*ease(i<5?.18:.31,i<5?.245:.38,p))
+    const upstairs=ease(64,73,time)
+    for(const lamp of lamps){
+      lamp.position.y=2.43+level*upstairs
+      lamp.intensity=4.25*ease(.18,.245,p)*(1-.65*Math.sin(Math.PI*upstairs))
+    }
     fog.near=Math.max(20,eye.length()+9)
     fog.far=fog.near+65
-    renderer.shadowMap.needsUpdate=last<0||Math.min(last,p)<.6
+    const previous=last
     last=p
-    renderer.render(scene,camera)
+    bounce.update(ease(.31,.45,p))
+    const shade=ease(.35,.46,p)
+    const moving=previous>=0&&p>.06
+    renderer.shadowMap.needsUpdate=previous<0||Math.floor(previous*34)!==Math.floor(p*34)&&Math.min(previous,p)<.6
+    clearTimeout(settled)
+    settled=0
+    lighting.draw(shade,moving)
+    if(moving)settled=window.setTimeout(()=>{
+      settled=0
+      renderer.shadowMap.needsUpdate=p<.61||time>94||pending!==0
+      lighting.draw(shade)
+    },145)
   }
   function dispose(){
+    clearTimeout(settled)
+    clearTimeout(pending)
+    assets.dispose()
+    bounce.dispose()
+    lighting.dispose()
+    Object.values(materials).forEach(m=>m.dispose())
     scene.traverse(obj=>{
       if(obj instanceof T.InstancedMesh)obj.dispose()
       if(obj instanceof T.Mesh){

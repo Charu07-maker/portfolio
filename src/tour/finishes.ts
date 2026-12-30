@@ -1,0 +1,299 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+
+const base='/exterior-assets/photo/'
+export const cushionShape=()=>new RoundedBoxGeometry(1,1,1,3,.16)
+export const joineryShape=()=>new RoundedBoxGeometry(1,1,1,1,.021)
+
+export function woven(){
+  const c=document.createElement('canvas')
+  c.width=c.height=512
+  const ctx=c.getContext('2d')!
+  const pixels=ctx.createImageData(512,512)
+  for(let i=0;i<pixels.data.length;i+=4){
+    const x=i/4%512,y=Math.floor(i/2048)
+    const n=226+Math.random()*23-((x%4===0||y%4===0)?31:0)
+    pixels.data.set([n,n,n,255],i)
+  }
+  ctx.putImageData(pixels,0,0)
+  const map=new T.CanvasTexture(c)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.colorSpace=T.SRGBColorSpace
+  map.anisotropy=4
+  return map
+}
+
+// Soft, local occlusion under furniture and along wall/floor intersections.
+// These are flat shadow receivers, independent of the moving daylight shadow.
+export function contactShadows(){
+  const patch=document.createElement('canvas')
+  patch.width=patch.height=128
+  const c=patch.getContext('2d')!
+  const pixels=c.createImageData(128,128)
+  for(let i=0;i<128*128;i++){
+    const x=(i%128-63.5)/64,y=(Math.floor(i/128)-63.5)/64
+    const alpha=(1-Math.abs(x)**3)*(1-Math.abs(y)**3)
+    pixels.data.set([255,255,255,Math.round(220*alpha*alpha)],i*4)
+  }
+  c.putImageData(pixels,0,0)
+  const map=new T.CanvasTexture(patch)
+  const plane=new T.PlaneGeometry().rotateX(-Math.PI/2)
+  const mat=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,color:0x2f1b11,opacity:.69})
+  return (parent:T.Group,x:number,z:number,w:number,d:number,y=.012)=>{
+    const mesh=new T.Mesh(plane,mat)
+    mesh.scale.set(w,1,d)
+    mesh.position.set(x,y,z)
+    mesh.renderOrder=1
+    parent.add(mesh)
+  }
+}
+
+// A soft quilt with a rolled upper seam, side drape and a folded throw.
+export function duvet(parent:T.Group,x:number,z:number,direction:number,accent:number,fabric:T.Texture){
+  for(const folded of [false,true]){
+    const g=new T.PlaneGeometry(1,1,70,54)
+    const p=g.getAttribute('position')
+    for(let i=0;i<p.count;i++){
+      const u=p.getX(i)*2,v=p.getY(i)+.5
+      const edge=Math.max(0,(Math.abs(u)-.84)/.16)
+      const end=folded?0:Math.max(0,(v-.925)/.075)
+      const folds=.013*Math.sin(10*u+v*5)+.007*Math.sin(32*u-2*Math.sin(7*v))+.008*Math.sin(11*v+u*4)+.004*Math.cos(40*u+13*v)*Math.sin(16*v)
+      const drop=.27*edge**1.5+.18*end**1.6
+      const height=(folded?.753:.705)+folds-drop+.022*Math.exp(-((v-.05)**2)/.001)
+      p.setXYZ(i,x+u*(1.045-.067*edge+(folded?.012:0)),height,z+direction*(folded?1.55+.52*v:.58+1.72*v-.064*end))
+    }
+    g.computeVertexNormals()
+    const mat=new T.MeshStandardMaterial({map:fabric,color:folded?accent:0xfff5df,roughness:.94,side:T.DoubleSide})
+    const cloth=new T.Mesh(g,mat)
+    cloth.castShadow=cloth.receiveShadow=true
+    parent.add(cloth)
+  }
+}
+
+type Placement=[number,number,number,number,number,number,number]
+export function surroundings(scene:T.Scene,refresh:()=>void){
+  let disposed=false
+  const maps=new Set<T.Texture>()
+  const gltf=new GLTFLoader()
+  const loader=new T.TextureLoader()
+  const errors=(error:unknown)=>{if(!disposed)console.warn('Optional tour asset unavailable',error)}
+  function surface(mat:T.MeshStandardMaterial,file:string,tiles:number,normal=false){
+    loader.load(base+file,t=>{
+      if(disposed){t.dispose();return}
+      maps.add(t)
+      t.wrapS=t.wrapT=T.RepeatWrapping
+      t.repeat.set(tiles,tiles);t.anisotropy=4
+      if(normal){mat.normalMap=t;mat.normalScale.setScalar(.28)}
+      else {t.colorSpace=T.SRGBColorSpace;mat.map=t}
+      mat.needsUpdate=true
+      refresh()
+    },undefined,errors)
+  }
+  function scan(name:string,roughness:number){
+    const mat=new T.MeshStandardMaterial({roughness,color:name.startsWith('oak')?0xbc9572:0xe5ddce})
+    for(const [kind,slot] of [['Diffuse','map'],['Rough','roughnessMap'],['nor_gl','normalMap']] as const){
+      loader.load('/tour/materials/'+name+'-'+kind+'.jpg',t=>{
+        if(disposed){t.dispose();return}
+        maps.add(t)
+        t.wrapS=t.wrapT=T.RepeatWrapping
+        t.anisotropy=4
+        if(slot==='map'){t.colorSpace=T.SRGBColorSpace;mat.color.set(0xffffff)}
+        mat[slot]=t
+        mat.normalScale.setScalar(.52)
+        mat.needsUpdate=true
+        refresh()
+      },undefined,errors)
+    }
+    return mat
+  }
+  new HDRLoader().load(base+'industrial_sunset_puresky-environment.hdr',t=>{
+    if(disposed){t.dispose();return}
+    maps.add(t);t.mapping=T.EquirectangularReflectionMapping
+    scene.environment=t;scene.background=t
+    scene.environmentIntensity=.31
+    scene.backgroundIntensity=.86
+    scene.backgroundBlurriness=.045
+    refresh()
+  },undefined,errors)
+
+  async function place(parent:T.Group,path:string,locations:Placement[],low?:string,onReady?:()=>void){
+    try{
+      const [source,proxy]=await Promise.all([gltf.loadAsync(path),low?gltf.loadAsync(low):undefined])
+      const model=proxy?.scene??source.scene
+      const original=new Map<string,T.MeshStandardMaterial>()
+      source.scene.traverse(m=>{
+        if(m instanceof T.Mesh){
+          original.set(m.material.name,m.material)
+          if(proxy)m.geometry.dispose()
+          for(const t of Object.values(m.material))if(t instanceof T.Texture)maps.add(t)
+        }
+      })
+      if(disposed){
+        model.traverse(m=>{if(m instanceof T.Mesh)m.geometry.dispose()})
+        for(const m of original.values())m.dispose()
+        maps.forEach(t=>t.dispose());return
+      }
+      const bounds=new T.Box3().setFromObject(model)
+      const size=bounds.getSize(new T.Vector3()),mid=bounds.getCenter(new T.Vector3())
+      model.traverse(child=>{
+        if(!(child instanceof T.Mesh))return
+        const material=original.get(child.material.name)??child.material
+        if(proxy)child.material.dispose()
+        if(material.transparent||material.alphaTest>0){
+          material.transparent=false;material.alphaTest=.38;material.depthWrite=true
+          material.side=T.DoubleSide
+        }
+        const copies=new T.InstancedMesh(child.geometry,material,locations.length)
+        locations.forEach(([x,y,z,w,h,d,angle],i)=>{
+          const m=new T.Matrix4().makeTranslation(x,y,z)
+          m.multiply(new T.Matrix4().makeRotationY(angle))
+          m.multiply(new T.Matrix4().makeScale(w/size.x,h/size.y,d/size.z))
+          m.multiply(new T.Matrix4().makeTranslation(-mid.x,-bounds.min.y,-mid.z))
+          copies.setMatrixAt(i,m.multiply(child.matrixWorld))
+        })
+        copies.castShadow=copies.receiveShadow=true
+        parent.add(copies)
+      })
+      onReady?.()
+      refresh()
+    }catch(error){errors(error)}
+  }
+  function landscape(parent:T.Group){
+    const trees:Placement[]=[],shrubs:Placement[]=[]
+    for(const sign of [-1,1]){
+      for(let i=0;i<7;i++){
+        const h=5.2+1.4*Math.cos(i*3.77)+i*.37
+        trees.push([sign*(12.8+Math.sin(i*4)),0,i*5.2-15,h*.86,h,h*.84,i*4.3])
+      }
+      for(let i=0;i<6;i++){
+        const h=5.8+Math.cos(i*3.25)*2
+        trees.push([sign*(4.1+4*i),0,sign>0?24.5+2*Math.sin(i*3.65):-18.8,h,h*1.13,h,i*2.5])
+      }
+      for(let i=0;i<11;i++){
+        shrubs.push([sign*(2.55+i*.5),.01,5.9+.35*Math.sin(i*4),1.22,.75+.36*Math.cos(i*1.5),1.18,i*3.3])
+        shrubs.push([sign*(1.86+i*.8),.01,15.4,1.7,1.1+.27*Math.sin(i),1.4,i*2])
+      }
+    }
+    for(const side of [-1,1]){
+      for(let j=0;j<13;j++){
+        shrubs.push([side*8.54,.01,-8+j*1.93,2.23,1.88+Math.sin(j)*.39,1.52,j*.9])
+      }
+
+    }
+    void place(parent,base+'garden-tree.glb',trees,base+'garden-tree-motion.glb')
+    void place(parent,base+'garden-shrub.glb',shrubs,base+'garden-shrub-motion.glb')
+  }
+  return {surface,scan,landscape,place,dispose(){disposed=true;maps.forEach(t=>t.dispose())}}
+}
+
+// Combine depth on opposite sides of each pixel. A flat or sloping wall has
+// cancelling slopes. A nearby return or piece of furniture darkens the corner.
+export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera){
+  const buffer=new T.WebGLRenderTarget(1,1,{
+    type:T.HalfFloatType,
+    depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType),
+    samples:Math.min(2,renderer.capabilities.maxSamples)
+  })
+  const motion=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)})
+  const screen=new T.Scene()
+  const lens=new T.OrthographicCamera(-1,1,1,-1,0,1)
+  const material=new T.ShaderMaterial({
+    depthTest:false,depthWrite:false,
+    uniforms:{
+      source:{value:buffer.texture},depthMap:{value:buffer.depthTexture},
+      clip:{value:new T.Vector2(camera.near,camera.far)},
+      size:{value:new T.Vector2()},projection:{value:1},strength:{value:1}
+    },
+    vertexShader:`
+      varying vec2 vUv;
+      void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }
+    `,
+    fragmentShader:`
+      uniform sampler2D source,depthMap;
+      uniform vec2 clip,size;
+      uniform float projection,strength;
+      varying vec2 vUv;
+      float depthAt(vec2 uv){
+        float z=texture2D(depthMap,uv).r;
+        return clip.x*clip.y/(clip.y+z*(clip.x-clip.y));
+      }
+      float slope(float z,float other,float radius){
+        float delta=z-other;
+        return delta*inversesqrt(delta*delta+radius*radius)*(1.-smoothstep(.15,.85,abs(delta)));
+      }
+      void main(){
+        vec3 color=texture2D(source,vUv).rgb;
+        float z=depthAt(vUv), occlusion=0.;
+        if(z<30.){
+          float rotation=fract(dot(floor(gl_FragCoord.xy),vec2(.75487766,.56984029)))*3.14159;
+          vec2 axis=vec2(cos(rotation),sin(rotation));
+          for(int i=0;i<16;i++){
+            float t=(float(i)+1.)/16.;
+            float radius=.012+.26*t*t;
+            vec2 offset=axis*clamp(radius*projection/z,1.,75.)/size;
+            float a=slope(z,depthAt(vUv+offset),radius);
+            float b=slope(z,depthAt(vUv-offset),radius);
+            occlusion+=max(0.,a+b-.035);
+            axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
+          }
+        }
+        color*=exp(-min(1.18,occlusion*.088)*strength);
+        gl_FragColor=vec4(color,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `
+  })
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),material)
+  screen.add(quad)
+  const supported=renderer.extensions.has('EXT_color_buffer_float')
+  return {
+    draw(strength:number,moving=false){
+      if(!supported||strength===0){renderer.render(scene,camera);return}
+      const size=renderer.getDrawingBufferSize(material.uniforms.size.value)
+      const target=moving?motion:buffer
+      if(moving)size.multiplyScalar(Math.min(.85,Math.sqrt(510000/(size.x*size.y)))).floor()
+      target.setSize(size.x,size.y)
+      material.uniforms.source.value=target.texture
+      material.uniforms.depthMap.value=target.depthTexture
+      material.uniforms.projection.value=size.y*camera.projectionMatrix.elements[5]*.5
+      material.uniforms.strength.value=strength
+      renderer.setRenderTarget(target)
+      renderer.render(scene,camera)
+      renderer.setRenderTarget(null)
+      renderer.render(screen,lens)
+    },
+    dispose(){motion.dispose();buffer.dispose();quad.geometry.dispose();material.dispose()}
+  }
+}
+
+// Abstract, layered landscape prints share a horizon across the three frames.
+export function print(parent:T.Group,index:number,x:number,y:number,z:number,w:number,h:number,angle:number){
+  const sheet=document.createElement('canvas')
+  sheet.width=512;sheet.height=640
+  const ctx=sheet.getContext('2d')!
+  const palette=index<3?['#e9dec7','#d4b092','#b18569','#817768','#3f5550','#273b35']:
+    ['#e3d5b7','#bcbdae','#9ca8a0','#66817d','#495f61','#263f48']
+  ctx.fillStyle=palette[0];ctx.fillRect(0,0,512,640)
+  if(index===1||index>2){ctx.fillStyle='#fdf4df';ctx.beginPath();ctx.arc(index===1?256:342,175,65,0,Math.PI*2);ctx.fill()}
+  for(let n=1;n<6;n++){
+    ctx.fillStyle=palette[n]
+    ctx.beginPath();ctx.moveTo(0,640)
+    for(let i=0;i<=512;i++){
+      const u=i+index*512
+      ctx.lineTo(i,194+59*n+61*Math.sin(u*.006+n*3.21)+18*Math.cos(u*.027+n)+6*Math.sin(u*.067+n)+Math.random()*4)
+    }
+    ctx.lineTo(512,640);ctx.fill()
+  }
+  for(let i=0;i<62000;i++){
+    ctx.fillStyle=i%2?'#fff6d722':'#24180722'
+    ctx.fillRect(Math.random()*512,Math.random()*640,1.2,2.1)
+  }
+  const image=new T.CanvasTexture(sheet)
+  image.colorSpace=T.SRGBColorSpace
+  const frame=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({map:image,roughness:.86}))
+  frame.position.set(x,y,z);frame.rotation.y=angle;frame.receiveShadow=true
+  parent.add(frame)
+}
