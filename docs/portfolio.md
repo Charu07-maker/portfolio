@@ -10,10 +10,9 @@ Use Node 24 and run `npm ci`, followed by `npm run dev`. The homepage is at `/`.
 
 - `src/entry.tsx` loads a small public entry point separately from the editor.
 - `src/routes/Landing.tsx` contains chapter labels, copy, the horizontal gallery and links into the app.
-- `src/tour/scene.ts` projects the facade, eaves, steps and glass panels in CSS 3D. A perspective camera approaches the threshold and turns 90 degrees between two adjoining room views. The camera position is tied to page scroll in both directions. There is no embedded video, audio or automatic playback.
-- The room textures are illustrative, with a fixed viewing path. Objects inside the photographs are not individually modelled. The app's interactive 3D models are generated separately from project plans.
-- The exterior geometry uses the doorway and horizon coordinates of a 1672 × 941 source. If the facade composition changes, recalibrate those coordinates.
-- `src/tour/tour.css` defines the navigation, typography, image placement, and reduced-motion layout. With reduced motion, the hero stays still and the process gallery becomes a vertical list.
+- `src/tour/house.ts` draws both floor plans, builds the two-storey villa in metres and animates one perspective camera through the sliding entry and up the stairs. It uses Three.js and requires WebGL 2. All tour textures are generated locally. The original WebP illustrations remain in the separate marketing sections.
+- The two plan sheets use 100 pixels per metre. Wall, stair, glazing and furniture outlines are recorded during model construction. The ground floor includes the guest bedroom, living room, kitchen, bath, utility room and study. The upper floor has two suites, two baths, library, lounge and a garden-facing balcony. The walkthrough visits the guest bedroom, living room, kitchen and study downstairs, then the two suites and balcony upstairs. The spiral stair rises 3.4 m in 20 steps around a central post at (2.48, 0.55) m.
+- `src/tour/tour.css` controls the sticky viewport and responsive navigation. With reduced motion, the camera remains above the plans and the next button advances to the studio.
 - The example switcher shows WebP copies of `presentation-assets/screenshots/07-plan-review.png`, `10-3d-cutaway.png` and `11-exploded-view.png` from Formstead. The process gallery also uses the repository's existing sample villa plan.
 
 ## Image provenance

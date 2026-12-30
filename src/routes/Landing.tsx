@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
-import { buildScene, clamp, ease } from '../tour/scene'
+import { buildScene, clamp, ease } from '../tour/house'
 import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400-italic.css'
@@ -8,11 +8,19 @@ import '../tour/tour.css'
 
 const navigation = ['Tour', 'Studio', 'Process', 'Features']
 const chapters = [
-  { place: 'Exterior', at: 0 },
-  { place: 'Approach', at: .235, title: 'Your plot,', accent: 'your plan.', text: 'Set the boundaries, setbacks and entry. See how much of your site you can build on.' },
-  { place: 'Entrance', at: .43, title: 'A way', accent: 'inside.', text: 'Compare four layouts and follow the route from your front door to each room.' },
-  { place: 'Living room', at: .665, title: 'Room', accent: 'to live.', text: 'Walk through a furnished 3D model built from the same floor plan.' },
-  { place: 'Kitchen', at: 1, title: 'The final', accent: 'touches.', text: 'Choose finishes and see how each material changes your estimate.' },
+  { place: 'Floor plans', at: 0 / 100 },
+  { place: 'Ground floor', at: 10 / 100 },
+  { place: 'Upper floor', at: 17 / 100 },
+  { place: 'Exterior', at: 23.5 / 100 },
+  { place: 'Entrance', at: 32 / 100 },
+  { place: 'Guest bedroom', at: 37 / 100 },
+  { place: 'Living room', at: 42 / 100 },
+  { place: 'Kitchen', at: 45 / 100 },
+  { place: 'Study', at: 52 / 100 },
+  { place: 'Spiral staircase', at: 66 / 100 },
+  { place: 'Suite 01', at: 83.6 / 100 },
+  { place: 'Suite 02', at: 93 / 100 },
+  { place: 'Balcony · Garden view', at: 100 / 100 },
 ]
 const process = [
   ['Set the brief', 'Start with your plot dimensions or an existing drawing. Add the rooms, levels and outdoor spaces your household needs.', '/tour/model.webp', 'Scale model of a courtyard bungalow'],
@@ -77,9 +85,8 @@ export function Landing() {
     const get = (selector: string) => el.querySelector<HTMLElement>(selector)!
     const tour = get('#tour')
     const stage = get('.fs-stage')
-    const shade = get('.fs-shade')
-    const camera = buildScene(get('.fs-world'))
-    const titles = Array.from(el.querySelectorAll<HTMLElement>('.fs-caption'))
+    const house = buildScene(get('.fs-desk') as HTMLCanvasElement)
+    const hero = get('.fs-hero')
     const track = get('.fs-track')
     const processSection = get('#process')
     const sections = navigation.map(name => get('#' + name.toLowerCase()))
@@ -98,22 +105,16 @@ export function Landing() {
       else frame = requestAnimationFrame(render)
       const t = motion.matches ? 0 : current
       if (previous !== t) {
-        camera(t, w, h)
+        house.render(t,w,h)
         previous = t
-        const next = t < .12 ? 0 : t < .335 ? 1 : t < .54 ? 2 : t < .84 ? 3 : 4
+        const next = chapters.reduce((best,stop,i) =>
+          Math.abs(stop.at-t)<Math.abs(chapters[best].at-t)?i:best,0)
         if (index !== next) {
           index = next
           setChapter(next)
         }
-        const stops = [0,.12,.335,.54,.84,1.2]
-        titles.forEach((title,i) => {
-          const enter = i ? ease(stops[i], stops[i]+.05, t) : 1
-          const leave = ease(stops[i+1]-.065, stops[i+1], t)
-          title.style.opacity = String(enter - leave)
-          title.style.transform = 'translateY(' + ((1-enter)*45-leave*30) + 'px)'
-          title.style.visibility = enter > leave ? 'visible' : 'hidden'
-        })
-        shade.style.setProperty('--shade', String(ease(.03,.2,t)))
+        hero.style.opacity = String(1-ease(.003,.036,t))
+        hero.style.visibility = t < .036 ? 'visible' : 'hidden'
       }
       const progress = clamp((scrollY - galleryTop) / distance)
       if (gallery !== progress) {
@@ -155,6 +156,7 @@ export function Landing() {
     window.addEventListener('scroll', update, { passive:true })
     motion.addEventListener('change', resize)
     return () => {
+      house.dispose()
       observer.disconnect()
       cancelAnimationFrame(frame)
       window.removeEventListener('scroll', update)
@@ -184,23 +186,18 @@ export function Landing() {
       <button className="fs-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu}>{menu ? <X/> : <Menu/>}</button>
     </header>
     <main>
-      <section id="tour" aria-label="Bungalow walkthrough">
+      <section id="tour" aria-label="Two-storey house walkthrough">
         <div className="fs-stage">
-          <div className="fs-world" aria-hidden="true" />
-          <div className="fs-shade" />
+          <canvas className="fs-desk" role="img" aria-label="Two floor plans become a house. Enter through sliding doors and climb the spiral staircase." />
+          <div className="fs-vignette" />
           <div className="fs-caption fs-hero">
             <h1><Wordmark/></h1>
             <div className="fs-bottom">
               <p>AI design studio for <em>villas &amp; bungalows</em></p>
-              <button className="fs-next" onClick={() => jump(1)}>Scroll to enter <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
+              <button className="fs-next" onClick={() => jump(1)}>Scroll to build <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
             </div>
           </div>
-          {chapters.slice(1).map(({place,title,accent,text}, i) => <div className="fs-caption fs-story" key={place}>
-            <div className="fs-label">0{i+2} &nbsp; / &nbsp; {place}</div>
-            <h2>{title} <em>{accent}</em></h2>
-            <p>{text}</p>
-            {i === 3 && <ProjectLink/>}
-          </div>)}
+          {chapter > 0 && <div className="fs-location"><span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}</div>}
           <div className="fs-stops" aria-label="Tour stops">
             {chapters.map(({place},i) => <button key={place} aria-label={'Go to ' + place} aria-current={i===chapter?'step':undefined} onClick={() => jump(i)}><span/></button>)}
           </div>
