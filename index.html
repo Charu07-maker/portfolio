@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f7f7f5" />
+    <meta name="description" content="Walk through a modern bungalow and explore Formstead’s villa and bungalow design studio, from site checks and floor plans to 3D models and cost estimates." />
+
+    <script>
+      if (location.pathname === '/') {
+        document.documentElement.className = 'tour-boot'
+        const preload = document.createElement('link')
+        preload.rel = 'preload'
+        preload.as = 'image'
+        preload.href = '/tour/exterior.webp'
+        document.head.append(preload)
+      } else {
+        const fonts = document.createElement('link')
+        fonts.rel = 'stylesheet'
+        fonts.href = 'https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap'
+        document.head.append(fonts)
+      }
+    </script>
+    <style>
+      .tour-boot body {margin:0;background:#181a18}
+      .tour-boot #root > [role=status] {visibility:hidden}
+      .tour-boot #root:has(> [role=status]) {background:url('/tour/exterior.webp') center/cover}
+    </style>
+    <title>Formstead — Villa &amp; Bungalow Design Studio</title>
+  </head>
+  <body>
+    <div id="root"><style>@keyframes fs-boot{0%{stroke-dashoffset:600;opacity:.2}60%,85%{stroke-dashoffset:0;opacity:1}100%{opacity:.2}}.fs-boot-path{stroke-dasharray:600;animation:fs-boot 2.8s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.fs-boot-path{animation:none}}</style><div role="status" aria-label="Preparing Formstead" style="min-height:100vh;display:grid;place-items:center;background:#f6f6f3;color:#292c29;text-align:center"><div><svg viewBox="0 0 160 160" width="144" height="144" fill="none" aria-hidden="true"><rect x="16" y="16" width="128" height="128" rx="2" stroke="currentColor" opacity=".08"/><path class="fs-boot-path" d="M38 122V42H122V122H38M38 80H88V42M88 80V122M88 96H122" stroke="currentColor" stroke-width="2"/></svg><div style="font:28px Georgia,serif">Formstead</div><p style="font:10px system-ui;letter-spacing:.24em;color:#777;text-transform:uppercase">Preparing your workspace</p></div></div></div>
+    <script type="module" src="/src/entry.tsx"></script>
+  </body>
+</html>

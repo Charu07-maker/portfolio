@@ -1,0 +1,247 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
+import { buildScene, clamp, ease } from '../tour/scene'
+import '@fontsource-variable/archivo/standard.css'
+import '@fontsource-variable/inter'
+import '@fontsource/instrument-serif/latin-400-italic.css'
+import '../tour/tour.css'
+
+const navigation = ['Tour', 'Studio', 'Process', 'Features']
+const chapters = [
+  { place: 'Exterior', at: 0 },
+  { place: 'Approach', at: .235, title: 'Your plot,', accent: 'your plan.', text: 'Set the boundaries, setbacks and entry. See how much of your site you can build on.' },
+  { place: 'Entrance', at: .43, title: 'A way', accent: 'inside.', text: 'Compare four layouts and follow the route from your front door to each room.' },
+  { place: 'Living room', at: .665, title: 'Room', accent: 'to live.', text: 'Walk through a furnished 3D model built from the same floor plan.' },
+  { place: 'Kitchen', at: 1, title: 'The final', accent: 'touches.', text: 'Choose finishes and see how each material changes your estimate.' },
+]
+const process = [
+  ['Set the brief', 'Start with your plot dimensions or an existing drawing. Add the rooms, levels and outdoor spaces your household needs.', '/tour/model.webp', 'Scale model of a courtyard bungalow'],
+  ['Compare plans', 'Look at four design options side by side. Check room sizes, circulation and site coverage on each floor.', '/sample-plans/sample-2d-villa-plan.png', 'Example ground floor plan with room dimensions'],
+  ['Step inside', 'Switch from a plan to a furnished model. Lift off the roof, inspect each level or walk through at eye level.', '/tour/living.webp', 'Living room concept with views into a tropical garden'],
+  ['Price the details', 'Select finishes room by room. Review quantities, compare estimated costs and export a project report.', '/tour/kitchen.webp', 'Kitchen concept with stone counters and walnut cabinets'],
+]
+const features = [
+  ['Site feasibility', 'Check plot coverage, setbacks, building height and the space available for your brief. Enter your site dimensions or choose a plot size in guntha.'],
+  ['2D floor plans', 'Explore alternative layouts, edit individual rooms and check the area schedule for each floor. You can also import and calibrate a drawing of an existing home.'],
+  ['3D walkthroughs', 'Inspect walls, openings and furnishings in the 3D model. Switch to a cutaway or walk through your home to check how rooms connect.'],
+  ['Utilities', 'Trace electrical circuits, water supply and drainage in 2D and 3D. Review possible clashes before discussing the layout with your engineers.'],
+  ['Finishes & costs', 'Choose flooring and wall finishes, review the quantities calculated from the plan and download an itemised bill of quantities as a spreadsheet.'],
+  ['Sustainability', 'Estimate water use, embodied carbon and rooftop solar potential. Review accessibility and see where your design could improve.'],
+  ['Project reports', 'Bring your brief, floor areas, finishes and cost estimate together in a PDF to share with your architect.'],
+]
+
+const examples = [
+  ['Floor plan', '07-plan-review', 'Dimensioned floor plan with a site boundary and parking space'],
+  ['Furnished cutaway', '10-3d-cutaway', 'Roof removed to show furniture and circulation'],
+  ['Exploded view', '11-exploded-view', '3D walls and openings separated from the floor slab'],
+]
+
+function ProjectStudy() {
+  const [view, setView] = useState(0)
+  return <section className="fs-example">
+    <div>
+      <div className="fs-label">From the workspace</div>
+      <h2>One plan,<br/><em>three views.</em></h2>
+      <p>See how the same design carries through from a measured floor plan to a model you can take apart.</p>
+      <div role="group" aria-label="Example views">
+        {examples.map(([name],i) => <button key={name} aria-pressed={i === view} onClick={() => setView(i)}>
+          {name}<ArrowUpRight size={18}/>
+        </button>)}
+      </div>
+    </div>
+    <div className="fs-viewport">
+      {examples.map(([,file,alt],i) => <img key={file} src={'/tour/'+file+'.webp'} loading="lazy"
+        alt={alt} aria-hidden={view !== i} />)}
+    </div>
+  </section>
+}
+
+function Wordmark() {
+  return <svg className="fs-wordmark" viewBox="0 0 1000 108" aria-label="Formstead" role="img">
+    <text x="-7" y="104" fontSize="143" textLength="1009" lengthAdjust="spacingAndGlyphs" fill="currentColor">FORMSTEAD</text>
+  </svg>
+}
+function ProjectLink() {
+  return <a className="fs-start" href="/workspace">Start a project <ArrowUpRight size={17} strokeWidth={1.8}/></a>
+}
+
+export function Landing() {
+  const root = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = useState(false)
+  const [active, setActive] = useState(0)
+  const [chapter, setChapter] = useState(0)
+  const [expanded, setExpanded] = useState(-1)
+
+  useLayoutEffect(() => {
+    const el = root.current!
+    const get = (selector: string) => el.querySelector<HTMLElement>(selector)!
+    const tour = get('#tour')
+    const stage = get('.fs-stage')
+    const shade = get('.fs-shade')
+    const camera = buildScene(get('.fs-world'))
+    const titles = Array.from(el.querySelectorAll<HTMLElement>('.fs-caption'))
+    const track = get('.fs-track')
+    const processSection = get('#process')
+    const sections = navigation.map(name => get('#' + name.toLowerCase()))
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    let w = 0, h = 0, span = 0, travel = 0, galleryTop = 0, distance = 0
+    let positions: number[] = []
+    let frame = 0, last = 0, current = 0
+    let previous = -1, index = -1, gallery = 0, section = 0
+    function render(time: number) {
+      frame = 0
+      const target = clamp(scrollY / span)
+      const dt = Math.min(64, time - last)
+      last = time
+      current += (target - current) * (1 - Math.exp(-dt / 90))
+      if (Math.abs(current - target) < .00006 || motion.matches) current = target
+      else frame = requestAnimationFrame(render)
+      const t = motion.matches ? 0 : current
+      if (previous !== t) {
+        camera(t, w, h)
+        previous = t
+        const next = t < .12 ? 0 : t < .335 ? 1 : t < .54 ? 2 : t < .84 ? 3 : 4
+        if (index !== next) {
+          index = next
+          setChapter(next)
+        }
+        const stops = [0,.12,.335,.54,.84,1.2]
+        titles.forEach((title,i) => {
+          const enter = i ? ease(stops[i], stops[i]+.05, t) : 1
+          const leave = ease(stops[i+1]-.065, stops[i+1], t)
+          title.style.opacity = String(enter - leave)
+          title.style.transform = 'translateY(' + ((1-enter)*45-leave*30) + 'px)'
+          title.style.visibility = enter > leave ? 'visible' : 'hidden'
+        })
+        shade.style.setProperty('--shade', String(ease(.03,.2,t)))
+      }
+      const progress = clamp((scrollY - galleryTop) / distance)
+      if (gallery !== progress) {
+        gallery += (progress - gallery) * (1 - Math.exp(-dt / 85))
+        if (Math.abs(progress - gallery) < .00006 || motion.matches) gallery = progress
+        else if (!frame) frame = requestAnimationFrame(render)
+        track.style.transform = 'translate3d(' + (-travel * gallery) + 'px,0,0)'
+      }
+      const nextSection = positions.reduce((s, top, i) => scrollY >= top - h * .4 ? i : s, 0)
+      if (nextSection !== section) {
+        section = nextSection
+        setActive(section)
+      }
+    }
+    const update = () => {
+      if (!frame) {
+        last = performance.now() - 16
+        frame = requestAnimationFrame(render)
+      }
+    }
+    function resize() {
+      w = stage.offsetWidth
+      h = stage.offsetHeight
+      span = Math.max(1, tour.offsetHeight - h)
+      galleryTop = processSection.offsetTop
+      distance = Math.max(1, processSection.offsetHeight - h)
+      travel = Math.max(0, track.scrollWidth - w)
+      gallery = clamp((scrollY - galleryTop) / distance)
+      track.style.transform = 'translate3d(' + (-travel * gallery) + 'px,0,0)'
+      positions = sections.map(s => s.offsetTop)
+      previous = -1
+      current = clamp(scrollY / span)
+      update()
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    observer.observe(stage)
+    window.addEventListener('scroll', update, { passive:true })
+    motion.addEventListener('change', resize)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', update)
+      motion.removeEventListener('change', resize)
+    }
+  }, [])
+
+  const jump = (i: number) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.getElementById('studio')?.scrollIntoView()
+      return
+    }
+    const tour = root.current!.querySelector<HTMLElement>('#tour')!
+    const span = tour.offsetHeight - tour.firstElementChild!.clientHeight
+    window.scrollTo({top: span * chapters[i].at, behavior: 'smooth'})
+  }
+
+  return <div className="fs" ref={root} onKeyDown={e => {if (e.key === 'Escape') setMenu(false)}}>
+    <header className={'fs-header' + (active ? ' scrolled' : '') + (menu ? ' open' : '')}>
+      <a href="#tour" onClick={() => setMenu(false)} className="fs-brand">
+        <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d="M2 33V12L18 3l16 9v21M9 33V16l12-6.5 6 3.5M9 22l12-6.5V33M27 19v14"/>
+        </svg>Formstead
+      </a>
+      <nav aria-label="Portfolio">{navigation.map((name, i) => <a key={name} href={'#' + name.toLowerCase()} aria-current={i === active ? 'location' : undefined} onClick={() => setMenu(false)}>{name}</a>)}</nav>
+      <ProjectLink/>
+      <button className="fs-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu}>{menu ? <X/> : <Menu/>}</button>
+    </header>
+    <main>
+      <section id="tour" aria-label="Bungalow walkthrough">
+        <div className="fs-stage">
+          <div className="fs-world" aria-hidden="true" />
+          <div className="fs-shade" />
+          <div className="fs-caption fs-hero">
+            <h1><Wordmark/></h1>
+            <div className="fs-bottom">
+              <p>AI design studio for <em>villas &amp; bungalows</em></p>
+              <button className="fs-next" onClick={() => jump(1)}>Scroll to enter <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
+            </div>
+          </div>
+          {chapters.slice(1).map(({place,title,accent,text}, i) => <div className="fs-caption fs-story" key={place}>
+            <div className="fs-label">0{i+2} &nbsp; / &nbsp; {place}</div>
+            <h2>{title} <em>{accent}</em></h2>
+            <p>{text}</p>
+            {i === 3 && <ProjectLink/>}
+          </div>)}
+          <div className="fs-stops" aria-label="Tour stops">
+            {chapters.map(({place},i) => <button key={place} aria-label={'Go to ' + place} aria-current={i===chapter?'step':undefined} onClick={() => jump(i)}><span/></button>)}
+          </div>
+        </div>
+      </section>
+      <section id="studio">
+        <div className="fs-label">The studio</div>
+        <h2>Formstead helps you design a home around <em>your plot.</em> Compare floor plans, walk through rooms and estimate what it could cost to build.</h2>
+        <a className="fs-link" href="/workspace/existing">Start with an existing plan <ArrowUpRight size={18}/></a>
+      </section>
+      <section id="process" aria-label="Design process">
+        <div className="fs-gallery">
+          <div className="fs-track">
+            <h2>From plot<br/>to <em>home.</em></h2>
+            {process.map(([title,text,url,alt],i) => <article key={title}>
+              <img src={url} alt={alt} loading="lazy"/>
+              <div><span>0{i+1}</span><h3>{title}</h3><p>{text}</p></div>
+            </article>)}
+          </div>
+        </div>
+      </section>
+      <section id="features">
+        <div className="fs-label">Studio features</div>
+        {features.map(([label,body],i) => <div className="fs-feature" key={label}>
+          <h3><button onClick={() => setExpanded(expanded === i ? -1 : i)} aria-expanded={expanded === i} aria-controls={'detail-'+i}>
+            <small>0{i+1}</small>{label}<Plus strokeWidth={1.3}/>
+          </button></h3>
+          <p hidden={expanded !== i} id={'detail-'+i}>{body}</p>
+        </div>)}
+      </section>
+      <ProjectStudy/>
+      <section className="fs-call">
+        <img src="/tour/exterior.webp" alt="Garden approach to the bungalow at dusk" loading="lazy"/>
+        <div><h2>Plan your<br/><em>own home.</em></h2><ProjectLink/></div>
+      </section>
+    </main>
+    <footer>
+      <div><p>Formstead provides concept designs and feasibility estimates. Have a licensed architect and engineers review your plans before permitting or construction.</p>
+        <a className="fs-link" href="#tour">Back to top <ArrowUp size={17}/></a>
+      </div>
+      <Wordmark/>
+    </footer>
+  </div>
+}
