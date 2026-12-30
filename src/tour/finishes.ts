@@ -1,3 +1,5 @@
+import { EffectComposer, RenderPass, EffectPass, SelectiveBloomEffect, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing'
+import { N8AOPostPass } from 'n8ao'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
@@ -51,7 +53,7 @@ export function contactShadows(){
 }
 
 // A soft quilt with a rolled upper seam, side drape and a folded throw.
-export function duvet(parent:T.Group,x:number,z:number,direction:number,accent:number,fabric:T.Texture){
+export function duvet(parent:T.Group,x:number,z:number,direction:number,accent:number,fabric:T.MeshPhysicalMaterial){
   for(const folded of [false,true]){
     const g=new T.PlaneGeometry(1,1,70,54)
     const p=g.getAttribute('position')
@@ -59,13 +61,19 @@ export function duvet(parent:T.Group,x:number,z:number,direction:number,accent:n
       const u=p.getX(i)*2,v=p.getY(i)+.5
       const edge=Math.max(0,(Math.abs(u)-.84)/.16)
       const end=folded?0:Math.max(0,(v-.925)/.075)
-      const folds=.013*Math.sin(10*u+v*5)+.007*Math.sin(32*u-2*Math.sin(7*v))+.008*Math.sin(11*v+u*4)+.004*Math.cos(40*u+13*v)*Math.sin(16*v)
-      const drop=.27*edge**1.5+.18*end**1.6
-      const height=(folded?.753:.705)+folds-drop+.022*Math.exp(-((v-.05)**2)/.001)
-      p.setXYZ(i,x+u*(1.045-.067*edge+(folded?.012:0)),height,z+direction*(folded?1.55+.52*v:.58+1.72*v-.064*end))
+      const distance=folded?1.5+.55*v+.027*Math.cos(u*6):.58+1.72*v-.064*end
+      const phase=folded?(distance-.58)/1.72:v
+      const folds=.013*Math.sin(10*u+phase*5)+.007*Math.sin(32*u-2*Math.sin(7*phase))+.008*Math.sin(11*phase+u*4)+.004*Math.cos(40*u+13*phase)*Math.sin(16*phase)
+      const drop=.29*edge**1.6+.24*end**1.65-.19*edge*end
+      const height=(folded?.706:.679)+folds*.85-drop+.022*Math.exp(-((v-.05)**2)/.001)
+      p.setXYZ(i,x+u*(1.045-.067*edge+(folded?.012:0)),height,z+direction*distance)
     }
     g.computeVertexNormals()
-    const mat=new T.MeshStandardMaterial({map:fabric,color:folded?accent:0xfff5df,roughness:.94,side:T.DoubleSide})
+    const mat=fabric.clone()
+    mat.color.set(folded?accent:0xfff6e9)
+    mat.side=T.DoubleSide
+    const uv=g.attributes.uv
+    for(let i=0;i<uv.count;i++)uv.setXY(i,p.getX(i),p.getZ(i))
     const cloth=new T.Mesh(g,mat)
     cloth.castShadow=cloth.receiveShadow=true
     parent.add(cloth)
@@ -139,7 +147,21 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
       const size=bounds.getSize(new T.Vector3()),mid=bounds.getCenter(new T.Vector3())
       model.traverse(child=>{
         if(!(child instanceof T.Mesh))return
-        const material=original.get(child.material.name)??child.material
+        let material=original.get(child.material.name)??child.material
+        if(material.name.startsWith('Automotive paint')){
+          const paint=new T.MeshPhysicalMaterial({color:0x32505c,metalness:.58,roughness:.25,clearcoat:1,clearcoatRoughness:.09})
+          material.dispose()
+          material=paint
+        }
+        if(material.name==='sofa_02'){
+          material.color.setRGB(2.55,2.05,1.72)
+          material.roughness=.91
+        }
+        if(material.name==='ceramic_vase_01'){
+          const glaze=new T.MeshPhysicalMaterial({map:material.map,normalMap:material.normalMap,roughnessMap:material.roughnessMap,aoMap:material.aoMap,clearcoat:.88,clearcoatRoughness:.14})
+          material.dispose()
+          material=glaze
+        }
         if(proxy)child.material.dispose()
         if(material.transparent||material.alphaTest>0){
           material.transparent=false;material.alphaTest=.38;material.depthWrite=true
@@ -173,7 +195,7 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
       }
       for(let i=0;i<11;i++){
         shrubs.push([sign*(2.55+i*.5),.01,5.9+.35*Math.sin(i*4),1.22,.75+.36*Math.cos(i*1.5),1.18,i*3.3])
-        shrubs.push([sign*(1.86+i*.8),.01,15.4,1.7,1.1+.27*Math.sin(i),1.4,i*2])
+        if(sign<0||i<2||i>8)shrubs.push([sign*(1.86+i*.8),.01,15.4,1.7,1.1+.27*Math.sin(i),1.4,i*2])
       }
     }
     for(const side of [-1,1]){
@@ -248,9 +270,48 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
   })
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),material)
   screen.add(quad)
+  let weight=0
+  let emitters:T.Mesh[]=[]
+  let pipeline:ReturnType<typeof createPipeline>|undefined
+  function createPipeline(){
+    const composer=new EffectComposer(renderer,{frameBufferType:T.HalfFloatType})
+    composer.addPass(new RenderPass(scene,camera))
+    const ao=new N8AOPostPass(scene,camera)
+    Object.assign(ao.configuration,{aoRadius:.32,distanceFalloff:.48,intensity:3.5,gammaCorrection:false,aoSamples:16,denoiseSamples:8})
+    composer.addPass(ao)
+    const glow=new SelectiveBloomEffect(scene,camera,{luminanceThreshold:1.12,luminanceSmoothing:.16,intensity:.14,mipmapBlur:true})
+    glow.selection.set(emitters)
+    glow.ignoreBackground=true
+    composer.addPass(new EffectPass(camera,glow))
+    const vignette=new VignetteEffect({darkness:.29,offset:.29})
+    composer.addPass(new EffectPass(camera,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),vignette))
+    composer.addPass(new EffectPass(camera,new SMAAEffect()))
+    return {composer,glow,vignette}
+  }
   const supported=renderer.extensions.has('EXT_color_buffer_float')
   return {
+    select(meshes:T.Mesh[]){emitters=meshes},
+    interior(value:number){weight=value},
     draw(strength:number,moving=false){
+      if(supported&&weight>.001){
+        const tone=renderer.toneMapping,exposure=renderer.toneMappingExposure,auto=renderer.autoClear
+        try{
+          renderer.toneMapping=T.NoToneMapping
+          renderer.toneMappingExposure=exposure*(1-.12*weight)
+          pipeline??=createPipeline()
+          const {composer,glow,vignette}=pipeline
+          glow.intensity=.14*weight
+          vignette.darkness=.29*weight
+          const size=renderer.getSize(new T.Vector2())
+          composer.setSize(size.x,size.y,false)
+          composer.render()
+        }finally{
+          renderer.autoClear=auto
+          renderer.toneMapping=tone
+          renderer.toneMappingExposure=exposure
+        }
+        return
+      }
       if(!supported||strength===0){renderer.render(scene,camera);return}
       const size=renderer.getDrawingBufferSize(material.uniforms.size.value)
       const target=moving?motion:buffer
@@ -265,7 +326,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       renderer.setRenderTarget(null)
       renderer.render(screen,lens)
     },
-    dispose(){motion.dispose();buffer.dispose();quad.geometry.dispose();material.dispose()}
+    dispose(){pipeline?.composer.dispose();motion.dispose();buffer.dispose();quad.geometry.dispose();material.dispose()}
   }
 }
 

@@ -3,15 +3,15 @@
 const nx=120,ny=60,nz=88,nxy=nx*ny,total=nxy*nz
 const index=(x:number,y:number,z:number)=>x+y*nx+z*nxy
 self.onmessage=({data}:{data:number[][]})=>{
-  const solid=new Uint8Array(total)
+  const solid=new Uint32Array(total)
   const light=new Uint8Array(total*2)
-  for(const [x,y,z,w,h,d] of data){
+  for(const [x,y,z,w,h,d,color] of data){
     const left=Math.max(0,Math.floor(60+8*(x-w/2))),right=Math.min(nx,Math.ceil(60+8*(x+w/2)))
     const base=Math.max(0,Math.floor(3+8*y)),top=Math.min(ny,Math.ceil(3+8*(y+h)))
     const back=Math.max(0,Math.floor(44+8*(z-d/2))),front=Math.min(nz,Math.ceil(44+8*(z+d/2)))
     if(right<=left)continue
     for(let k=back;k<front;k++)for(let j=base;j<top;j++)
-      solid.fill(1,index(left,j,k),index(right,j,k))
+      solid.fill(color||1,index(left,j,k),index(right,j,k))
   }
   // Stratified directions on a sphere. Paths exiting the house see the sky.
   const rays=Array.from({length:48},(_,i)=>{
@@ -55,6 +55,34 @@ self.onmessage=({data}:{data:number[][]})=>{
     }
     light.set(temp)
   }
-  self.postMessage(light)
+  // One diffuse bounce. Use the irradiance in the last empty cell on
+  // each ray and tint it by the first surface hit, in linear colour.
+  const indirect=new Uint8Array(total*4)
+  const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2)
+  for(let z=4;z<84;z++)for(let y=3;y<57;y++)for(let x=4;x<116;x++){
+    const id=index(x,y,z)
+    if(solid[id])continue
+    let r=0,g=0,b=0
+    for(const ray of rays){
+      let prev=id
+      for(let k=0;k<ray.length;k+=4){
+        const u=x+ray[k],v=y+ray[k+1],w=z+ray[k+2]
+        if(u<0||u>=nx||v<0||v>=ny||w<0||w>=nz)break
+        const next=id+ray[k+3],color=solid[next]
+        if(color){
+          const power=(light[2*prev]*3+light[2*prev+1]*.38)/(1+k*.012)
+          r+=linear[(color>>16)&255]*power
+          g+=linear[(color>>8)&255]*power
+          b+=linear[color&255]*power
+          break
+        }
+        prev=next
+      }
+    }
+    indirect[4*id]=Math.min(255,r/rays.length)
+    indirect[4*id+1]=Math.min(255,g/rays.length)
+    indirect[4*id+2]=Math.min(255,b/rays.length)
+  }
+  self.postMessage({light,indirect})
 }
 export {}

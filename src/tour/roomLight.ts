@@ -7,6 +7,9 @@ export function roomLight(refresh:()=>void){
   volume.format=T.RGFormat
   volume.minFilter=volume.magFilter=T.LinearFilter
   volume.needsUpdate=true
+  const indirect=new T.Data3DTexture(new Uint8Array(4),1,1,1)
+  indirect.minFilter=indirect.magFilter=T.LinearFilter
+  indirect.needsUpdate=true
   const intensity={value:0}
   const boxes:number[][]=[]
   let worker:Worker|undefined
@@ -16,7 +19,10 @@ export function roomLight(refresh:()=>void){
     worker=new Worker(new URL('./illumination.worker.ts',import.meta.url),{type:'module'})
     worker.onmessage=({data})=>{
       volume.dispose()
-      volume.image={data,width:120,height:60,depth:88}
+      indirect.dispose()
+      indirect.image={data:data.indirect,width:120,height:60,depth:88}
+      indirect.needsUpdate=true
+      volume.image={data:data.light,width:120,height:60,depth:88}
       volume.needsUpdate=true
       ready=true
       worker?.terminate()
@@ -28,6 +34,7 @@ export function roomLight(refresh:()=>void){
     const previous=material.onBeforeCompile
     material.onBeforeCompile=(shader,renderer)=>{
       previous.call(material,shader,renderer)
+      shader.uniforms.indirectField={value:indirect}
       shader.uniforms.roomField={value:volume}
       shader.uniforms.bounce=intensity
       shader.vertexShader='varying vec3 roomPos;\n'+shader.vertexShader.replace('#include <project_vertex>',`
@@ -38,7 +45,7 @@ export function roomLight(refresh:()=>void){
         #endif
         roomPos=(modelMatrix*pHouse).xyz;
       `)
-      shader.fragmentShader='varying vec3 roomPos; uniform highp sampler3D roomField; uniform float bounce;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.fragmentShader='varying vec3 roomPos; uniform highp sampler3D roomField,indirectField; uniform float bounce;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 surfaceN=transformDirectionByInverseViewMatrix(normal,viewMatrix);
         vec3 probe=roomPos+surfaceN*.14;
         vec3 uvw=(probe+vec3(7.5,.375,5.5))/vec3(15.,7.5,11.);
@@ -61,10 +68,23 @@ export function roomLight(refresh:()=>void){
         // Continuous concealed LED below the wall cupboards.
         float strip=length(vec2(localY-1.655,roomPos.z+4.73));
         pool+=(1.-upper)*(1.-smoothstep(.0,.96,strip))*(1.-smoothstep(2.58,2.82,abs(roomPos.x+.85)))*1.16;
+        outgoingLight+=diffuseColor.rgb*texture(indirectField,uvw).rgb*.34*inside;
+        // Warm wall wash from the bedroom valances and task lighting.
+        float bedX=roomPos.x<0.?-5.55+.28*upper:5.55;
+        float valance=length(vec2(localY-2.85,roomPos.z-(roomPos.x<0.?mix(.27,4.15,upper):.27)));
+        pool+=2.15*exp(-5.*valance)*(1.-smoothstep(1.29,1.45,abs(roomPos.x-bedX)))*max(upper,step(roomPos.x,0.));
+        float task=length(roomPos-vec3(6.002,1.29,1.024));
+        pool+=.32*(1.-smoothstep(.2,.95,task))*smoothstep(1.31,1.4,2.62-roomPos.y);
+        float ledDistance=length(vec2(roomPos.z+1.195,roomPos.y-.902));
+        pool+=1.1*exp(-8.*ledDistance)*(1.-smoothstep(1.6,1.76,abs(roomPos.x+1.)));
+        float wallStrip=length(vec2(roomPos.z-.135,roomPos.y-1.49));
+        pool+=.88*exp(-5.*wallStrip)*(1.-smoothstep(.87,1.,abs(roomPos.x-5.48)));
+        float cove=length(vec2(roomPos.x+3.96,roomPos.y-3.075));
+        pool+=2.15*exp(-cove*7.)*(1.-smoothstep(2.92,3.16,abs(roomPos.z-.64)));
         outgoingLight+=diffuseColor.rgb*vec3(1.,.55,.22)*pool*inside;
         #include <opaque_fragment>
       `)
     }
   }
-  return {boxes,bake,illuminate,update(t:number){intensity.value=ready?t:0},dispose(){worker?.terminate();volume.dispose()}}
+  return {boxes,bake,illuminate,update(t:number){intensity.value=ready?t:0},dispose(){worker?.terminate();volume.dispose();indirect.dispose()}}
 }

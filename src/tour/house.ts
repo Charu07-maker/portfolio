@@ -1,3 +1,6 @@
+import { studio } from './studio'
+import { interiors } from './interiors'
+import { furnish, palette } from './living'
 import { roomLight } from './roomLight'
 import { print, daylight, surroundings, contactShadows, duvet, woven, cushionShape, joineryShape } from './finishes'
 import * as T from 'three'
@@ -133,6 +136,8 @@ export function buildScene(canvas:HTMLCanvasElement){
     },110)
   }
   const bounce=roomLight(refresh)
+  const finishes=palette(bounce.illuminate)
+  const decor=interiors(finishes,bounce.illuminate)
   const assets=surroundings(scene,refresh)
   const contact=contactShadows()
   scene.background=new T.Color(0xf7e7cc)
@@ -148,7 +153,7 @@ export function buildScene(canvas:HTMLCanvasElement){
   scene.add(sun)
   const lamps:T.PointLight[]=[]
   for(const [x,z] of [[-2,2],[0,-3],[3,2],[-5.5,2],[5.5,2]]){
-    const l=new T.PointLight(0xffdcaa,7,7,1.65)
+    const l=new T.PointLight(x===-2?0xffc486:0xffdcaa,7,7,1.65)
     l.position.set(x,2.43,z);lamps.push(l);scene.add(l)
   }
   let seed=712
@@ -213,7 +218,7 @@ export function buildScene(canvas:HTMLCanvasElement){
   let floor=0,group=phase(-.46,0,0)
   function box(x:number,y:number,z:number,w:number,h:number,d:number,color:number,surface:Surface='matte',angle=0,roll=0){
     if(w>.075&&h>.06&&d>.075&&Math.abs(x)<7.2&&Math.abs(z)<5.2&&surface!=='glass'&&surface!=='leaf'){
-      bounce.boxes.push([x,y+group.node.position.y,z,w,h,d])
+      bounce.boxes.push([x,y+group.node.position.y,z,w,h,d,color])
     }
     if(surface==='matte'&&(color===metal||color===brass))surface='bronze'
     const matrix=new T.Matrix4().compose(new T.Vector3(x,y+h/2,z),
@@ -228,6 +233,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     outline(x,z,w,d,'wall')
     contact(group.node,x,z,w+.48,d+.48)
     box(x,0,z,w,clear,d,plaster)
+    if(!floor&&x===-4.1&&d>5)return
     box(x,.015,z,w+.025,.11,d+.025,walnut,'wood')
     box(x,clear-.09,z,w+.04,.09,d+.04,linen)
   }
@@ -258,30 +264,25 @@ export function buildScene(canvas:HTMLCanvasElement){
     const dz=primary?0:-1.42
     const head=primary?4.02:.4,sign=primary?-1:1
     const fabric=primary?moss:floor?0xa15d42:0x587485
-    box(x,.015,2.92+dz,2.55,.02,2.93,0xc9baa5,'rug')
-    for(let j=0;j<22;j++)box(x-1.22+j*.116,.09,head-sign*.13,.085,2.69,.052,oak,'wood')
+    decor.attach(group.node).bedroom(x,head,sign,primary?1:floor?2:0)
+    bounce.boxes.push([x,group.node.position.y,head,2,1.11,.09,walnut])
     box(x,1.35,head-sign*.04,1.55,.94,.06,walnut)
     box(x,1.4,head,1.45,.84,.04,linen)
     print(group.node,primary?4:floor?2:3,x,1.82,head+sign*.026,1.28,.71,primary?Math.PI:0)
-    duvet(group.node,x,head,sign,fabric,materials.upholstery.map!)
+    duvet(group.node,x,head,sign,fabric,finishes.linen)
     contact(group.node,x,2.92+dz,2.75,2.96,.038)
     outline(x,2.92+dz,1.88,2.2)
-    box(x,0,2.92+dz,1.88,.3,2.2,oak,'wood')
-    box(x,.3,2.92+dz,1.82,.26,2.15,linen,'upholstery')
-    box(x,.12,head,2,.99,.09,walnut,'wood')
+    bounce.boxes.push([x,group.node.position.y,2.92+dz,1.88,.3,2.2,oak])
+    box(x,.3,2.92+dz,1.82,.334,2.15,linen,'upholstery')
     for(const side of [-1,1]){
       outline(x+side*.44,head+sign*.39,.77,.42)
-      box(x+side*.44,.56,head+sign*.29,.85,.32,.49,plaster,'upholstery',side*.065)
-      box(x+side*.38,.62,head+sign*.58,.66,.35,.26,linen,'upholstery',-side*.1,.055*side)
-      box(x+side*1.15,.706,head+sign*.25,.22,.018,.22,0xffd796,'lamp')
-      box(x+side*1.15,0,head+sign*.25,.34,.46,.42,oak,'wood')
-      box(x+side*1.15,.46,head+sign*.25,.06,.35,.06,brass,'round')
-      box(x+side*1.15,.71,head+sign*.25,.27,.24,.27,linen,'round')
+      box(x+side*.44,.635,head+sign*.29,.85,.32,.49,plaster,'upholstery',side*.065)
+      box(x+side*.38,.668,head+sign*.58,.66,.35,.26,linen,'upholstery',-side*.1,.055*side)
     }
   }
   function lounge(){
-    box(-1.7,.008,1.67,3.9,.02,3.45,0xbeb198,'rug')
-    for(const side of [-1,1])box(-1.7+side*1.84,.029,1.67,.026,.003,3.39,walnut)
+    const emitters=furnish(group.node,bounce.illuminate,finishes)
+    decor.lights.push(...emitters)
     outline(-3.24,1.65,.97,3.12)
     contact(group.node,-3.24,1.65,1.83,4.05,.036)
     contact(group.node,-1.6,1.64,1.68,1.68,.036)
@@ -319,9 +320,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     void assets.place(group.node,'/tour/materials/potted_plant_02/model.gltf',
       [[-3.48,.012,-.78,.86,1.37,.85,1.2],[-3.27,.96,-4.49,.43,.51,.4,-.5]])
     for(let i=0;i<3;i++){
-      box(-3.95,1.28,.52+i*1.06,.055,1.13,.84,walnut)
-      box(-3.916,1.32,.52+i*1.06,.025,1.05,.76,linen)
-      print(group.node,i,-3.902,1.837,.52+i*1.06,.65,.90,Math.PI/2)
+      print(group.node,i,-3.932,1.837,.52+i*1.06,.65,.90,Math.PI/2)
     }
 
   }
@@ -337,31 +336,20 @@ export function buildScene(canvas:HTMLCanvasElement){
       box(.69+i*.29,1.185+i*.044,-4.62,.22,.032,.22,oak,'round')
     }
     outline(-.85,-4.53,5.4,.68)
-    for(let i=0;i<9;i++){
-      const x=-3.25+.6*i
-      box(x,0,-4.53,.592,.9,.68,oak,'wood')
-      box(x,.76,-4.18,.26,.024,.032,brass)
-      box(x,1.68,-4.69,.593,1.23,.39,walnut,'wood')
-    }
+    decor.attach(group.node).kitchen()
+    bounce.boxes.push([-.85,0,-4.53,5.4,.9,.68,oak],[-.85,1.68,-4.69,5.4,1.23,.39,walnut])
     box(-.85,.89,-4.51,5.45,.065,.74,0xffffff,'counter')
     box(-.85,.95,-4.87,5.45,.74,.07,0xffffff,'counter')
-    box(-.85,1.65,-4.55,5.41,.024,.035,0xffcd86,'lamp')
     box(-1.15,.958,-4.48,.8,.014,.4,metal)
     box(-1.15,.976,-4.48,.73,.005,.35,0x393d3e,'bronze')
-    box(-1.15,.97,-4.7,.035,.38,.035,brass,'round')
-    box(-1.15,1.32,-4.56,.035,.034,.3,brass)
-    box(-1.15,1.23,-4.42,.044,.11,.044,brass,'round')
     outline(-1,-1.66,3.7,1.1)
     box(-1,0,-1.66,3.42,.93,.89,walnut,'wood')
-    for(const side of [-1,1])box(-1+side*1.81,.01,-1.66,.08,.923,1.10,0xffffff,'counter')
     for(let j=0;j<43;j++)box(-2.68+j*.08,.04,-1.2,.042,.87,.05,oak,'wood')
-    box(-1,.93,-1.66,3.7,.085,1.1,0xffffff,'counter')
     box(-1.8,1.017,-1.78,.85,.016,.5,metal)
     for(const x of [-2.01,-1.59])for(const z of [-1.89,-1.67]){
       box(x,1.033,z,.196,.004,.196,0x636866,'round')
       box(x,1.037,z,.183,.002,.183,0x1e1d1a,'round')
     }
-    box(.24,1.019,-1.65,.49,.086,.49,walnut,'round')
     for(let j=0;j<3;j++){
       const x=-2.13+j*1.1
       outline(x,-.69,.45,.45)
@@ -369,14 +357,9 @@ export function buildScene(canvas:HTMLCanvasElement){
       box(x,0,-.69,.33,.045,.33,metal,'round')
       box(x,.04,-.69,.07,.61,.07,metal,'round')
       box(x,.65,-.69,.45,.08,.45,oak,'round')
-      box(x,.73,-.69,.445,.068,.445,0x725244,'round')
       box(x,.25,-.56,.36,.025,.024,brass)
       for(const dx of [-.17,.17])box(x+dx,.25,-.63,.022,.42,.022,metal,'round')
-      box(x,2.28,-1.66,.018,.86,.018,metal,'round')
-      box(x,2.13,-1.66,.35,.23,.35,brass,'round')
-      box(x,2.11,-1.66,.32,.028,.32,0xffdf9d,'lamp')
     }
-    for(let j=0;j<5;j++)box(.12+j*.077,1.02,-1.65+Math.sin(j)*.09,.14,.14,.14,j%2?0xc3562c:0xabbe51,'soft')
   }
   const doors:T.Group[]=[]
   for(floor=0;floor<2;floor++){
@@ -423,12 +406,9 @@ export function buildScene(canvas:HTMLCanvasElement){
       outline(side*7,2.46,.14,2.64,'glass')
       box(side*7,0,2.46,.2,.62,2.64,plaster)
       box(side*7,2.77,2.46,.2,.37,2.64,plaster)
-      box(side*7,.62,2.46,.025,2.15,2.64,0x9ec5c6,'glass')
+      decor.attach(group.node).windowFinish(side,floor?(side<0?1:2):0)
       for(const z of [1.15,2.46,3.77])box(side*7,.62,z,.15,2.15,.06,metal)
       for(const y of [.62,2.71])box(side*7,y,2.46,.19,.06,2.64,metal)
-      box(side*6.84,2.89,2.46,.04,.04,3.12,brass)
-      for(const z of [1.05,3.51])for(let j=0;j<7;j++)
-        box(side*(6.82+.03*(j%2)),.12,z+j*.062,.09,2.76,.085,j%2?0xbdaa8c:linen)
       const [wx,split,rear,front]=wing(floor,side)
       wall((wx+side*7)/2,split,7-Math.abs(wx),.16)
       for(const [a,b] of [[-5,rear-.5],[rear+.5,front-.5],[front+.5,5]])wall(wx,(a+b)/2,.16,b-a)
@@ -496,6 +476,16 @@ export function buildScene(canvas:HTMLCanvasElement){
         if(i%2===0)box(pt.x,.01,pt.z,.029,1.015,.029,metal,'round')
       }
       rail(guard,group.node)
+      const landing=decor.attach(group.node)
+      for(let j=0;j<guard.length;j+=2){
+        const p=guard[j]
+        landing.cylinder(p.x,.034,p.z,.03,.052,finishes.brass)
+      }
+      const rim=new T.TorusGeometry(opening,.018,10,96,Math.PI*1.5)
+      const band=new T.Mesh(rim,finishes.brass)
+      band.position.set(stairX,-.04,stairZ)
+      band.rotation.set(-Math.PI/2,0,Math.PI/2)
+      group.node.add(band)
       for(let i=0;i<=7;i++)box(stairX,0,stairZ-opening*i/7,.03,1.02,.03,metal,'round')
       box(stairX,1,stairZ-opening/2,.065,.064,opening,oak,'wood')
       {
@@ -521,18 +511,16 @@ export function buildScene(canvas:HTMLCanvasElement){
     if(floor)bed(5.55)
     else{
       outline(5.48,.85,2.18,.76)
-      box(5.48,.74,.85,2.18,.09,.76,oak,'wood')
+      decor.attach(group.node).study()
       for(const x of [4.54,6.42])box(x,0,.85,.065,.74,.72,metal)
-      box(5.48,.83,.72,.04,.32,.04,metal)
-      box(5.48,1.03,.72,.92,.52,.055,metal)
-      plant(6.38,2.7)
+      void assets.place(group.node,'/tour/materials/potted_plant_02/model.gltf',
+        [[6.38,.008,2.7,.76,1.24,.78,1.9]])
+      contact(group.node,6.38,2.7,.61,.61)
+      // Keep the downstream seeded objects in the same positions as the old 24 leaves.
+      for(let j=0;j<48;j++)random()
       outline(5.42,1.92,.68,.68)
       contact(group.node,5.42,1.92,1.36,1.36)
       void assets.place(group.node,'/interior-assets/armchair/model.glb',[[5.42,.013,1.92,.72,.94,.78,Math.PI-.22]])
-      box(5.48,.838,1,.47,.028,.155,metal)
-      box(5.48,.842,.72,.37,.033,.21,metal)
-      for(let i=0;i<14;i++)box(4.67+.115*i,1.56,.13,.11,.22+.11*Math.sin(i*4),.25,[moss,linen,walnut,oak][i%4])
-      box(5.48,1.51,.17,1.94,.05,.3,oak,'wood')
     }
     for(const x of [-5.55,5.55]){
       if(!floor&&x>0){
@@ -561,16 +549,19 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
   }
   function solid(shape:T.Shape,y:number,h:number,color:number,parent:T.Group){
-    const geometry=new T.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:64})
+    const step=h===.085
+    const geometry=new T.ExtrudeGeometry(shape,{depth:step?h-.008:h,bevelEnabled:step,
+      bevelSize:.003,bevelThickness:.004,bevelSegments:3,curveSegments:64})
     geometry.rotateX(-Math.PI/2)
-    const mesh=new T.Mesh(geometry,new T.MeshLambertMaterial({color}))
-    mesh.position.set(stairX,y,stairZ)
+    const finish=step?finishes.walnut:new T.MeshLambertMaterial({color})
+    const mesh=new T.Mesh(geometry,finish)
+    mesh.position.set(stairX,y+(step?.004:0),stairZ)
     mesh.castShadow=mesh.receiveShadow=true
     parent.add(mesh)
   }
   function rail(points:T.Vector3[],parent:T.Group){
     const curve=new T.CatmullRomCurve3(points)
-    const mesh=new T.Mesh(new T.TubeGeometry(curve,points.length*2,.038,10,false),new T.MeshLambertMaterial({color:oak}))
+    const mesh=new T.Mesh(new T.TubeGeometry(curve,points.length*2,.038,10,false),finishes.walnut)
     mesh.castShadow=true
     parent.add(mesh)
   }
@@ -596,6 +587,12 @@ export function buildScene(canvas:HTMLCanvasElement){
       const p=spiral(u+offset/count,outer-.045)
       box(p.x,top,p.z,.025,p.y+1.02-top,.025,metal,'round')
     }
+    const collar=decor.attach(group.node)
+    collar.cylinder(stairX,top-.035,stairZ,.12,.07,finishes.brass)
+    const pin=spiral(u+.2/count,outer-.045)
+    collar.cylinder(pin.x,top+.025,pin.z,.026,.05,finishes.brass)
+    const nosing=spiral(u+.003,.759)
+    collar.slab(nosing.x,top+.0005,nosing.z,1.19,.002,.012,finishes.brass,.001).rotation.y=a-turn*.003
     const edge=spiral(u,.74)
     box(edge.x,top-.053,edge.z,1.2,.019,.018,0xffd090,'lamp',a)
   }
@@ -631,8 +628,11 @@ export function buildScene(canvas:HTMLCanvasElement){
   // The pool terrace and approach garden are visible from the balcony.
   for(const side of [-1,1]){
     // Enclose the garden, leaving the front walk open to the slatted gate.
-    box(side*9,0,17.5,15.3,1.88,.29,0xbdae94,'stone')
-    box(side*9,1.88,17.5,15.45,.09,.37,walnut,'wood')
+    const spans=side<0?[[-16.65,-1.35]]:[[1.35,3.64],[7.24,16.65]]
+    for(const [left,right] of spans){
+      box((left+right)/2,0,17.5,right-left,1.88,.29,0xbdae94,'stone')
+      box((left+right)/2,1.88,17.5,right-left,.09,.37,walnut,'wood')
+    }
     box(side*9.28,0,0,.25,1.65,35,0xbcae94,'stone')
     box(side*9.28,1.65,0,.33,.065,35,walnut,'wood')
     box(side*1.46,0,17.44,.38,2.25,.44,0xa18c77,'stone')
@@ -652,13 +652,26 @@ export function buildScene(canvas:HTMLCanvasElement){
   box(-4.86,0,11.36,5.71,.105,6.04,marble,'stone')
   box(-4.86,.105,11.36,5.25,.022,5.62,0x388c98,'water')
   for(let j=0;j<3;j++)box(-3.1-j*.28,.131,9.12,.26,.016,1.03,0x9bd2c4)
-  box(5,.03,11.2,5.7,.08,5.9,oak,'wood')
-  for(let j=0;j<3;j++){
-    const x=3.46+j*1.5
-    box(x,.12,11,.99,.2,2.42,walnut,'wood')
-    box(x,.32,11,.91,.12,2.35,linen)
-    box(x,.44,10.17,.82,.19,.47,moss,'soft')
+  // Separate vehicle access beside the deck, with a continuous route to the street.
+  const bay=5.44
+  for(let row=0;row<16;row++)for(let col=0;col<4;col++)
+    box(bay+(col-1.5)*.9,0,7.54+row*.7,.892,.043,.692,(col+row)%3?0xaca69a:0xbdb7ac,'tile')
+  for(const side of [-1,1]){
+    box(bay+side*1.53,.044,12.66,.046,.004,5.65,linen)
+    box(bay+side*1.89,0,17.5,.18,2.04,.42,walnut,'wood')
+    box(bay+side*1.89,1.91,17.277,.15,.044,.036,0xffdfae,'lamp')
+    box(bay+side*.71,.043,10.99,.56,.105,.167,0x6c6864,'stone')
   }
+  box(bay,.044,9.84,3.1,.004,.045,linen)
+  box(bay,.044,16.44,3.58,.01,.106,metal)
+  contact(group.node,bay,12.66,3.19,5.84,.052)
+  for(const x of [-.59,.59])for(const z of [-1.14,1.22])
+    contact(group.node,bay+x,12.66+z,.73,.92,.053)
+  void assets.place(group.node,'/exterior-assets/free-cars/sedan.glb',[[bay,.043,12.66,2.025,1.49,4.53,0]])
+  box(2.84,.03,11.2,1.44,.08,5.9,oak,'wood')
+  box(2.84,.11,11,.99,.2,2.42,walnut,'wood')
+  box(2.84,.31,11,.91,.12,2.35,linen)
+  box(2.84,.43,10.17,.82,.19,.47,moss,'soft')
   for(const phase of phases){
     for(const [surface,items] of phase.batches){
       const mesh=new T.InstancedMesh(shapes[surface],materials[surface],items.length)
@@ -669,6 +682,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
     phase.batches.clear()
   }
+  lighting.select(decor.lights)
   bounce.bake()
   const table=new T.Group();scene.add(table)
   function flat(map:T.Texture,w:number,d:number,y:number){
@@ -682,14 +696,10 @@ export function buildScene(canvas:HTMLCanvasElement){
       c.fillRect(random()*2500-450,random()*1024,random()*550,random()*1.7)
     }
     for(let i=0;i<1024;i+=128){c.fillStyle='#30170988';c.fillRect(0,i,2048,2)}
-    c.fillStyle='#1d2829';c.fillRect(1750,395,9,205)
-    c.fillStyle='#d9a765';c.fillRect(1750,575,9,6)
-    c.beginPath();c.moveTo(1750,395);c.lineTo(1754,379);c.lineTo(1759,395);c.fill()
-    c.fillStyle='#e0d9c7';c.fillRect(623,366,31,307)
-    for(let i=0;i<150;i++){c.fillStyle='#293535';c.fillRect(654-(i%5?7:16),370+i*2,i%5?7:16,1)}
   })
   desktop.wrapS=desktop.wrapT=T.RepeatWrapping;desktop.repeat.set(3,3)
   flat(desktop,180,120,-.505)
+  const arrange=studio(table,contact)
   const pages=marks.map((m,i)=>flat(blueprint(m,i),20,15,-.48+i*.002))
   const aim=new T.Vector3(),eye=new T.Vector3()
   // Monotone cubic interpolation stops the lens overshooting a landing or jamb.
@@ -756,6 +766,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     const focus=T.MathUtils.lerp(portrait?0:10.35,0,settle)
     const focusZ=T.MathUtils.lerp(portrait?7.95:0,0,settle)
     table.visible=p<.465
+    if(table.visible)arrange(portrait,p)
     table.position.set(0,-1.4*ease(.355,.455,p),0)
     pages[1].position.x=portrait?0:20.7
     pages[1].position.z=portrait?15.9:0
@@ -798,8 +809,10 @@ export function buildScene(canvas:HTMLCanvasElement){
     }
     garden.node.scale.x=garden.node.scale.z=ease(.36,.399,p)
     doors.forEach((door,i)=>door.position.x=(i%2?1:-1)*1.05*(i<2?ease(.528,.595,p):ease(94.8,97.65,time)))
+    lighting.interior(ease(30,32.8,time)*(1-ease(96,98,time)))
     const upstairs=ease(64,73,time)
     for(const lamp of lamps){
+      if(lamp.position.x===-2)lamp.color.set(0xffc486).lerp(new T.Color(0xffdcaa),upstairs)
       lamp.position.y=2.43+level*upstairs
       lamp.intensity=4.25*ease(.18,.245,p)*(1-.65*Math.sin(Math.PI*upstairs))
     }
@@ -831,6 +844,8 @@ export function buildScene(canvas:HTMLCanvasElement){
       if(obj instanceof T.InstancedMesh)obj.dispose()
       if(obj instanceof T.Mesh){
         obj.geometry.dispose()
+        obj.material.normalMap?.dispose()
+        obj.material.roughnessMap?.dispose()
         obj.material.map?.dispose()
         obj.material.dispose()
       }
