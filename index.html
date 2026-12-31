@@ -14,7 +14,7 @@
         const preload = document.createElement('link')
         preload.rel = 'preload'
         preload.as = 'image'
-        preload.href = '/tour/exterior.webp'
+        preload.href = matchMedia('(max-aspect-ratio: 23/20)').matches ? '/tour/desk-portrait.jpg' : '/tour/desk.jpg'
         document.head.append(preload)
       } else {
         const fonts = document.createElement('link')
@@ -26,7 +26,9 @@
     <style>
       .tour-boot body {margin:0;background:#181a18}
       .tour-boot #root > [role=status] {visibility:hidden}
-      .tour-boot #root:has(> [role=status]) {background:url('/tour/exterior.webp') center/cover}
+      .tour-boot {--tour-cover:url('/tour/desk.jpg')}
+      @media (max-aspect-ratio:23/20) {.tour-boot {--tour-cover:url('/tour/desk-portrait.jpg')}}
+      .tour-boot #root:has(> [role=status]) {background:#71452d var(--tour-cover) center/cover}
     </style>
     <title>Formstead — Villa &amp; Bungalow Design Studio</title>
   </head>

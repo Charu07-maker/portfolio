@@ -1,3 +1,4 @@
+import { drawingSurface } from './platform'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -206,7 +207,7 @@ function backdrop(g:T.Group){
   let seed=472
   const random=()=> (seed=seed*16807%2147483647)/2147483647
   for(const layer of [0,1]){
-    const canvas=document.createElement('canvas')
+    const canvas=drawingSurface()
     canvas.width=4096;canvas.height=384
     const ctx=canvas.getContext('2d')!
     ctx.fillStyle=layer?'#47543b':'#736d58';ctx.fillRect(0,249,4096,135)
@@ -271,13 +272,15 @@ export function exterior(g:T.Group,m:Finishes,shadow:Contact){
   // Keep the planar reflection when only the small waves are changing.
   batchBoxes(g)
   const water=surface.water,reflect=water.onBeforeRender
-  let dirty=true
+  let dirty=true,fast=false,reflected=false
   water.onBeforeRender=function(...args){
-    if(!dirty)return
+    if(!dirty||fast&&reflected)return
+    reflected=true
     dirty=false;reflect.apply(this,args)
   }
   return {
-    update(time:number,changed:boolean){
+    update(time:number,changed:boolean,moving=false){
+      fast=moving
       dirty ||=changed
       water.material.uniforms.time.value=time*.00054
     },

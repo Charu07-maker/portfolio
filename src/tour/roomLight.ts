@@ -60,7 +60,7 @@ export function roomLight(refresh:()=>void){
         float localY=mod(roomPos.y,3.4);
         float upper=step(3.34,roomPos.y);
         // Warm practical lights on either side of each headboard.
-        vec2 bedside=vec2(roomPos.x<0.?-5.55+upper*.28:5.55,roomPos.x<0.?mix(.65,3.77,upper):.65);
+        vec2 bedside=vec2(roomPos.x<0.?-5.55+upper*.28:5.55,roomPos.x<0.?mix(.25,3.77,upper):.25);
         vec3 toLamp=vec3(1.15-abs(roomPos.x-bedside.x),.83-localY,bedside.y-roomPos.z);
         float lampDistance=dot(toLamp,toLamp);
         float pool=(1.-smoothstep(.0,1.55,lampDistance))*.19/(.09+lampDistance);
@@ -71,7 +71,7 @@ export function roomLight(refresh:()=>void){
         outgoingLight+=diffuseColor.rgb*texture(indirectField,uvw).rgb*.34*inside;
         // Warm wall wash from the bedroom valances and task lighting.
         float bedX=roomPos.x<0.?-5.55+.28*upper:5.55;
-        float valance=length(vec2(localY-2.85,roomPos.z-(roomPos.x<0.?mix(.27,4.15,upper):.27)));
+        float valance=length(vec2(localY-2.85,roomPos.z-(roomPos.x<0.?mix(-.13,4.15,upper):-.13)));
         pool+=2.15*exp(-5.*valance)*(1.-smoothstep(1.29,1.45,abs(roomPos.x-bedX)))*max(upper,step(roomPos.x,0.));
         float task=length(roomPos-vec3(6.002,1.29,1.024));
         pool+=.32*(1.-smoothstep(.2,.95,task))*smoothstep(1.31,1.4,2.62-roomPos.y);

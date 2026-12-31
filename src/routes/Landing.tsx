@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
-import { buildScene, clamp, ease } from '../tour/house'
+import { clamp, ease } from '../tour/progress'
+import { startTour } from '../tour/startTour'
 import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400-italic.css'
@@ -77,6 +78,7 @@ export function Landing() {
   const root = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   const [active, setActive] = useState(0)
+  const [tourReady,setTourReady]=useState(false)
   const [chapter, setChapter] = useState(0)
   const [expanded, setExpanded] = useState(-1)
 
@@ -85,7 +87,7 @@ export function Landing() {
     const get = (selector: string) => el.querySelector<HTMLElement>(selector)!
     const tour = get('#tour')
     const stage = get('.fs-stage')
-    const house = buildScene(get('.fs-desk') as HTMLCanvasElement)
+    const house = startTour(get('.fs-desk'),()=>setTourReady(true))
     const hero = get('.fs-hero')
     const track = get('.fs-track')
     const processSection = get('#process')
@@ -188,7 +190,7 @@ export function Landing() {
     <main>
       <section id="tour" aria-label="Two-storey house walkthrough">
         <div className="fs-stage">
-          <canvas className="fs-desk" role="img" aria-label="Two floor plans become a house. Enter through sliding doors and climb the spiral staircase." />
+          <div className="fs-desk" role="img" aria-label="Two floor plans become a house. Enter through sliding doors and climb the spiral staircase." />
           <div className="fs-vignette" />
           <div className="fs-caption fs-hero">
             <h1><Wordmark/></h1>
@@ -197,7 +199,8 @@ export function Landing() {
               <button className="fs-next" onClick={() => jump(1)}>Scroll to build <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
             </div>
           </div>
-          {chapter > 0 && <div className="fs-location"><span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}</div>}
+          {chapter > 0 && !tourReady && <div className="fs-location" role="status">Preparing walkthrough…</div>}
+          {chapter > 0 && tourReady && <div className="fs-location"><span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}</div>}
           <div className="fs-stops" aria-label="Tour stops">
             {chapters.map(({place},i) => <button key={place} aria-label={'Go to ' + place} aria-current={i===chapter?'step':undefined} onClick={() => jump(i)}><span/></button>)}
           </div>

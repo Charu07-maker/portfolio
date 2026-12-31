@@ -8,3 +8,6 @@ Materials and 3D models from [Poly Haven](https://polyhaven.com/license), CC0. O
 - [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) by Rico Cilliers
 - [Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks) by Dimitrios Savva
 - [Marble 01](https://polyhaven.com/a/marble_01) by Rob Tuytel
+
+
+Garden tree and shrub meshes and colour maps from Poly Haven Tree Small 02 and Shrub 04 (CC0). Repacked by scripts/pack-tour-garden.mjs from the assets documented in public/exterior-assets/photo/CREDITS.md.
