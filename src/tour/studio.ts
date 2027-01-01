@@ -1,4 +1,3 @@
-import { drawingSurface } from './platform'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -36,8 +35,8 @@ export function studio(table:T.Group,shadow:Shadow){
     m.rotation.z=-Math.PI/2
     return m
   }
-  function print(g:T.Group,w:number,d:number,y:number,draw:(c:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D)=>void){
-    const sheet=drawingSurface()
+  function print(g:T.Group,w:number,d:number,y:number,draw:(c:CanvasRenderingContext2D)=>void){
+    const sheet=document.createElement('canvas')
     sheet.width=1024;sheet.height=Math.round(1024*d/w)
     draw(sheet.getContext('2d')!)
     const tex=new T.CanvasTexture(sheet)

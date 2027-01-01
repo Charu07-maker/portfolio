@@ -1,23 +1,56 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
-// Materials and their clones share texture objects. Start with one texel so
-// the desk can render while the worker builds the full maps for later rooms.
-export function palette(illuminate:(m:T.MeshStandardMaterial)=>void,refresh:()=>void){
-  const jobs=new Map<string,{roughness:number,relief:number,maps:T.DataTexture[]}>()
-  function surface(kind:string,color:number,roughness:number,relief:number){
-    const maps=[[231,231,231],[128,128,255],[255,roughness*255,0]].map((pixel,i)=>{
-      const tex=new T.DataTexture(new Uint8Array([...pixel,255]),1,1)
-      tex.wrapS=tex.wrapT=T.RepeatWrapping
-      tex.generateMipmaps=true;tex.minFilter=T.LinearMipMapLinearFilter;tex.magFilter=T.LinearFilter
-      tex.anisotropy=4
-      if(i===0)tex.colorSpace=T.SRGBColorSpace
-      tex.needsUpdate=true
-      return tex
-    })
-    jobs.set(kind,{roughness,relief,maps})
-    return new T.MeshPhysicalMaterial({color,map:maps[0],normalMap:maps[1],aoMap:maps[2],roughnessMap:maps[2]})
+// One metre of surface. Sample a periodic height field for correlated fibre
+// colour, tangent normals, pore occlusion and microsurface roughness.
+function surface(kind:string, color:number, roughness:number, relief:number){
+  const n=512, size=n*n
+  let seed=341
+  const random=()=> (seed=seed*16807%2147483647)/2147483647
+  const noise=Float32Array.from({length:size},()=>random()-.5)
+  const at=(x:number,y:number)=>((y&511)<<9)+(x&511)
+  function field(x:number,y:number,k:number){
+    const a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b
+    const sample=(i:number,j:number)=>noise[at(i&(k-1),j&(k-1))]
+    return (1-v)*((1-u)*sample(a,b)+u*sample(a+1,b))+v*((1-u)*sample(a,b+1)+u*sample(a+1,b+1))
   }
+  const h=new Float32Array(size)
+  for(let i=0;i<size;i++){
+    const x=i%512,y=i>>9
+    const cloud=field(x/64,y/64,8)+.45*field(x/16,y/16,32)
+    const thread=Math.sin(x*Math.PI/2)+Math.cos(y*Math.PI/2)
+    const vein=Math.sin(y*.392699+cloud*5+Math.sin(x*Math.PI/128))
+    h[i]=kind==='walnut'||kind==='brass'? .32*vein+.54*field(x/32,y,512)+noise[i]*.14 :
+      kind==='stone'?cloud*.42+vein*.085+noise[i]*.12-(noise[i]>.47?.32:0):
+      kind==='plaster'?cloud*.65+.19*noise[i]+.12*field(x/4,y/4,128):
+      kind==='linen'?thread*.14+noise[i]*.48:noise[i]*.63+field(x/4,y/4,128)*.59
+  }
+  function map(channel:number){
+    const data=new Uint8ClampedArray(size*4)
+    for(let i=0;i<size;i++){
+      const x=i%512,y=i>>9
+      let a=231+h[i]*(kind==='plaster'?12:49),b=a,c=a
+      if(channel===1){
+        const dx=(h[at(x-1,y)]-h[at(x+1,y)])*relief,dy=(h[at(x,y-1)]-h[at(x,y+1)])*relief
+        const s=127/Math.hypot(dx,dy,1)
+        a=128+dx*s;b=128+dy*s;c=128+s
+      }
+      if(channel===2){a=255+Math.min(0,h[i])*68;b=roughness*255-h[i]*42;c=0}
+      data[i*4]=a;data[i*4+1]=b;data[i*4+2]=c;data[i*4+3]=255
+    }
+    const tex=new T.DataTexture(new Uint8Array(data.buffer),n,n)
+    tex.wrapS=tex.wrapT=T.RepeatWrapping
+    tex.generateMipmaps=true;tex.minFilter=T.LinearMipMapLinearFilter;tex.magFilter=T.LinearFilter
+    tex.anisotropy=4
+    if(!channel)tex.colorSpace=T.SRGBColorSpace
+    tex.needsUpdate=true
+    return tex
+  }
+  const arm=map(2)
+  return new T.MeshPhysicalMaterial({color,map:map(0),normalMap:map(1),aoMap:arm,roughnessMap:arm})
+}
+
+export function palette(illuminate:(m:T.MeshStandardMaterial)=>void){
   const wool=surface('boucle',0xe6dac5,.93,1.12)
   const linen=surface('linen',0xc26038,.81,.52)
   const plaster=surface('plaster',0xead8bb,.84,.18)
@@ -32,22 +65,7 @@ export function palette(illuminate:(m:T.MeshStandardMaterial)=>void,refresh:()=>
   const clay=stone.clone();clay.clearcoat=.85;clay.clearcoatRoughness=.18;clay.color.set(0x43655c)
   const dark=new T.MeshStandardMaterial({color:0x35251d})
   for(const m of [wool,linen,plaster,walnut,brass,stone,sage,clay,dark])illuminate(m)
-  let worker:Worker|undefined
-  function disposeMaps(){worker?.terminate();worker=undefined;jobs.clear()}
-  if(typeof Worker!=='undefined'){
-    worker=new Worker(new URL('./materials.worker.ts',import.meta.url),{type:'module'})
-    worker.onmessage=({data}:{data:{kind:string,pixels:Uint8Array[]}})=>{
-      jobs.get(data.kind)?.maps.forEach((tex,i)=>{
-        tex.dispose()
-        tex.image={data:data.pixels[i],width:512,height:512}
-        tex.needsUpdate=true
-      })
-      jobs.delete(data.kind)
-      if(!jobs.size){disposeMaps();refresh()}
-    }
-    worker.postMessage(Array.from(jobs,([kind,{roughness,relief}])=>({kind,roughness,relief})))
-  }
-  return {wool,linen,plaster,walnut,brass,stone,sage,clay,dark,disposeMaps}
+  return {wool,linen,plaster,walnut,brass,stone,sage,clay,dark}
 }
 
 export function furnish(parent:T.Group,illuminate:(m:T.MeshStandardMaterial)=>void,materials:ReturnType<typeof palette>){
