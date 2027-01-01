@@ -11,39 +11,39 @@ import '../tour/tour.css'
 const navigation = ['Tour', 'Interiors', 'Studio', 'Process', 'Features']
 const chapters = [
   { place: 'Floor plans', at: 0 / 100 },
-  { place: 'Ground floor', at: 10 / 100 },
-  { place: 'Upper floor', at: 17 / 100 },
-  { place: 'Exterior', at: 23.5 / 100 },
-  { place: 'Entrance', at: 32 / 100 },
-  { place: 'Guest bedroom', at: 37 / 100 },
-  { place: 'Living room', at: 42 / 100 },
-  { place: 'Kitchen', at: 45 / 100 },
-  { place: 'Study', at: 52 / 100 },
-  { place: 'Spiral staircase', at: 66 / 100 },
-  { place: 'Suite 01', at: 83.6 / 100 },
-  { place: 'Suite 02', at: 93 / 100 },
-  { place: 'Balcony · Garden view', at: 100 / 100 },
+  { place: 'Ground floor', at: 10 / 100, note: 'Walls rise along the lines of the plan.' },
+  { place: 'Upper floor', at: 17 / 100, note: 'Two suites share an upstairs lounge.' },
+  { place: 'Exterior', at: 23.5 / 100, note: 'A full-width balcony shades the entrance.' },
+  { place: 'Entrance', at: 32 / 100, note: 'Sliding doors open straight into the living room.' },
+  { place: 'Guest bedroom', at: 37 / 100, note: 'Guests have a bedroom and bath on the ground floor.' },
+  { place: 'Living room', at: 42 / 100, note: 'From the sofa, you can see into the kitchen.' },
+  { place: 'Kitchen', at: 45 / 100, note: 'The island seats three for breakfast.' },
+  { place: 'Study', at: 52 / 100, note: 'The study sits across the house from the guest room.' },
+  { place: 'Spiral staircase', at: 66 / 100, note: 'Twenty walnut steps climb 3.4 metres in one turn.' },
+  { place: 'Suite 01', at: 83.6 / 100, note: 'Built-in wardrobes line the bedroom wall.' },
+  { place: 'Suite 02', at: 93 / 100, note: 'The lounge separates the two bedrooms for privacy.' },
+  { place: 'Balcony · Garden view', at: 100 / 100, note: 'Next, try your own bathroom finishes.' },
 ]
 const process = [
-  ['Set the brief', 'Start with your plot dimensions or an existing drawing. Add the rooms, levels and outdoor spaces your household needs.', '/tour/model.webp', 'Scale model of a courtyard bungalow'],
+  ['Set the brief', 'Enter your plot dimensions or upload an image of your plan. Choose the rooms, floors and outdoor spaces you need.', '/tour/model.webp', 'Scale model of a courtyard bungalow'],
   ['Compare plans', 'Look at four design options side by side. Check room sizes, circulation and site coverage on each floor.', '/sample-plans/sample-2d-villa-plan.png', 'Example ground floor plan with room dimensions'],
   ['Step inside', 'Switch from a plan to a furnished model. Lift off the roof, inspect each level or walk through at eye level.', '/tour/living.webp', 'Living room concept with views into a tropical garden'],
-  ['Price the details', 'Select finishes room by room. Review quantities, compare estimated costs and export a project report.', '/tour/kitchen.webp', 'Kitchen concept with stone counters and walnut cabinets'],
+  ['Estimate costs', 'Choose finishes room by room. See how much material each room needs and what it could cost, then export your estimate.', '/tour/kitchen.webp', 'Kitchen concept with stone counters and walnut cabinets'],
 ]
 const features = [
   ['Site feasibility', 'Check plot coverage, setbacks, building height and the space available for your brief. Enter your site dimensions or choose a plot size in guntha.'],
   ['2D floor plans', 'Explore alternative layouts, edit individual rooms and check the area schedule for each floor. You can also import and calibrate a drawing of an existing home.'],
   ['3D walkthroughs', 'Inspect walls, openings and furnishings in the 3D model. Switch to a cutaway or walk through your home to check how rooms connect.'],
-  ['Utilities', 'Trace electrical circuits, water supply and drainage in 2D and 3D. Review possible clashes before discussing the layout with your engineers.'],
+  ['Utilities', 'Trace supply pipes, drains and electrical circuits across floors. Review fire safety and airflow alongside the layout, then flag potential clashes for your engineers.'],
   ['Finishes & costs', 'Choose flooring and wall finishes, review the quantities calculated from the plan and download an itemised bill of quantities as a spreadsheet.'],
   ['Sustainability', 'Estimate water use, embodied carbon and rooftop solar potential. Review accessibility and see where your design could improve.'],
   ['Project reports', 'Bring your brief, floor areas, finishes and cost estimate together in a PDF to share with your architect.'],
 ]
 
 const examples = [
-  ['Floor plan', '07-plan-review', 'Dimensioned floor plan with a site boundary and parking space'],
-  ['Furnished cutaway', '10-3d-cutaway', 'Roof removed to show furniture and circulation'],
-  ['Exploded view', '11-exploded-view', '3D walls and openings separated from the floor slab'],
+  ['Floor plan', '07-plan-review', 'Dimensioned floor plan with a site boundary and parking space', 'Start at the entrance. Follow the door swings and check how much space each room has.'],
+  ['Furnished cutaway', '10-3d-cutaway', 'Roof removed to show furniture and circulation', 'With the roof off, follow the path between rooms. Is there enough space to walk around the furniture?'],
+  ['Exploded view', '11-exploded-view', '3D walls and openings separated from the floor slab', 'Separate the walls from the floor to see where the doors and windows sit on the plan.'],
 ]
 
 function ProjectStudy() {
@@ -52,7 +52,7 @@ function ProjectStudy() {
     <div>
       <div className="fs-label">From the workspace</div>
       <h2>One plan,<br/><em>three views.</em></h2>
-      <p>See how the same design carries through from a measured floor plan to a model you can take apart.</p>
+      <p aria-live="polite">{examples[view][3]}</p>
       <div role="group" aria-label="Example views">
         {examples.map(([name],i) => <button key={name} aria-pressed={i === view} onClick={() => setView(i)}>
           {name}<ArrowUpRight size={18}/>
@@ -203,12 +203,15 @@ export function Landing() {
           <div className="fs-caption fs-hero">
             <h1><Wordmark/></h1>
             <div className="fs-bottom">
-              <p>AI design studio for <em>villas &amp; bungalows</em></p>
+              <p>Plan your <em>villa or bungalow</em> in 3D.</p>
               <button className="fs-next" onClick={() => jump(1)}>Scroll to build <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
             </div>
           </div>
           {chapter > 0 && !tourReady && <div className="fs-location" role="status">Preparing walkthrough…</div>}
-          {chapter > 0 && tourReady && <div className="fs-location"><span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}</div>}
+          {chapter > 0 && tourReady && <div className="fs-location" key={chapter}>
+            <span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}
+            <p>{chapters[chapter].note}</p>
+          </div>}
           <div className="fs-stops" aria-label="Tour stops">
             {chapters.map(({place},i) => <button key={place} aria-label={'Go to ' + place} aria-current={i===chapter?'step':undefined} onClick={() => jump(i)}><span/></button>)}
           </div>
@@ -216,9 +219,9 @@ export function Landing() {
       </section>
       <InteriorStory/>
       <section id="studio">
-        <div className="fs-label">The studio</div>
-        <h2>Formstead helps you design a home around <em>your plot.</em> Compare floor plans, walk through rooms and estimate what it could cost to build.</h2>
-        <a className="fs-link" href="/workspace/existing">Start with an existing plan <ArrowUpRight size={18}/></a>
+        <div className="fs-label">Formstead AI design studio</div>
+        <h2>How much home fits on <em>your plot?</em> Compare four floor plans, walk through each in 3D and see how your choice of finishes affects the estimate.</h2>
+        <a className="fs-link" href="/workspace/existing?input=drawing">Upload a floor plan image <ArrowUpRight size={18}/></a>
       </section>
       <section id="process" aria-label="Design process">
         <div className="fs-gallery">

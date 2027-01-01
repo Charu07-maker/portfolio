@@ -17,10 +17,10 @@ const finishes=[
 ]
 const surfaces = ['wall','floor','vanity','basin','tap'] as const
 const systems=[
-  {name:'Plumbing', icon:Droplets, lines:['supply','drain'], text:'Trace both routes from the roof tank to the fixtures and from the drains to the collector.'},
-  {name:'Electrical', icon:Zap, lines:['power'], text:'Follow the distribution board connections to both floors.'},
-  {name:'Fire safety', icon:Flame, lines:['alarm'], text:'See the alarm links between detector points in the rooms and hallway.'},
-  {name:'Ventilation', icon:Wind, lines:['air'], text:'Follow fresh air through opposite openings on each floor.'},
+  {name:'Plumbing', icon:Droplets, lines:['supply','drain'], text:'Blue lines carry water from the roof tank. Orange lines show where wastewater leaves the house.'},
+  {name:'Electrical', icon:Zap, lines:['power'], text:'Follow the yellow lines from the distribution board to each floor.'},
+  {name:'Fire safety', icon:Flame, lines:['alarm'], text:'Red lines connect the alarm points in the rooms and hallway.'},
+  {name:'Ventilation', icon:Wind, lines:['air'], text:'Mint green lines trace the path of fresh air between openings on opposite walls.'},
 ] as const
 
 function Bathroom({choices}:{choices:number[]}) {
@@ -197,9 +197,10 @@ export function InteriorStory(){
       </div>}
       <div className="id-shade"/>
       <div className="id-copy" key={step}>
-        {step===0?<><div className="fs-label">Interior finishes</div>
-          <h2>Your home.<br/><em>Your choices.</em></h2>
+        {step===0?<><div className="fs-label">Bathroom finishes</div>
+          <h2>Try a <em>finish.</em></h2>
           <div className="id-picker">
+            <p className="id-hint">{custom?'Reset to resume the scroll preview.':'Scroll to preview or pick a swatch.'}</p>
             <div className="id-choices" role="group" aria-label="Choose a surface">
               {finishes.map(([label],i)=><button key={label} aria-pressed={active===i}
                 onClick={()=>setCustom({active:i,choices})}>{label}</button>)}
@@ -215,7 +216,7 @@ export function InteriorStory(){
             </div>
           </div>
         </>:step===3?<><div className="fs-label">Services in 3D</div>
-          <h2>One <em>home.</em></h2>
+          <h2>Trace a <em>route.</em></h2>
           <div className="id-utilities" role="group" aria-label="Explore another service">
             {systems.map(({name,icon:Icon},i)=><button key={name} aria-label={name} title={name} aria-pressed={system===i} onClick={()=>setSystem(i)}><Icon size={20} strokeWidth={1.5}/></button>)}
           </div>
@@ -223,7 +224,7 @@ export function InteriorStory(){
         </>:<>
           <div className="fs-label">Beneath the surface</div>
           <h2>{step===1?<>Water <br/><em>supply.</em></>:<em>Drainage.</em>}</h2>
-          <p>{step===1?'From the roof tank, through the wall and up to the tap.':'From the basin, through the trap and into the waste stack.'}</p>
+          <p>{step===1?'Follow the blue line from the roof tank through the bathroom wall to the tap.':'Water drains from the basin through the curved trap and into the main waste pipe.'}</p>
         </>}
       </div>
       <div className="id-rail" role="group" aria-label="Interior and plumbing views">

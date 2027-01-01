@@ -38,6 +38,7 @@
 .id-copy strong {display:block;font-size:18px;font-weight:500;margin-bottom:8px}
 .id-copy .fs-label {font-size:11px;letter-spacing:.16em}
 .id-picker {max-width:388px}
+.id-picker .id-hint {font-size:clamp(13px,1.1vw,16px);max-width:none;margin-bottom:1dvh}
 .id-choices {display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:20px}
 .fs .id-choices button {position:relative;text-align:left;color:#fff8e7b8;font-size:14px;min-height:42px;font-weight:450;border-bottom:1px solid #fff8e733}
 .fs .id-choices button[aria-pressed="true"],.fs .id-choices button:hover {color:var(--sand);border-color:currentColor}
@@ -121,6 +122,9 @@
   .id-utilities {margin-bottom:12px}
   .id-samples {gap:9px}
   .id-samples span {font-size:12px}
+}
+@media(max-height:700px) and (orientation:portrait), (max-height:440px) {
+  .id-picker .id-hint {display:none}
 }
 @media(prefers-reduced-motion:reduce) {
   .fs #interiors {height:auto}
