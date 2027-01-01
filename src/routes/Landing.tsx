@@ -2,12 +2,13 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
 import { clamp, ease, followScroll } from '../tour/progress'
 import { startTour } from '../tour/startTour'
+import { InteriorStory } from '../tour/InteriorStory'
 import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400-italic.css'
 import '../tour/tour.css'
 
-const navigation = ['Tour', 'Studio', 'Process', 'Features']
+const navigation = ['Tour', 'Interiors', 'Studio', 'Process', 'Features']
 const chapters = [
   { place: 'Floor plans', at: 0 / 100 },
   { place: 'Ground floor', at: 10 / 100 },
@@ -213,6 +214,7 @@ export function Landing() {
           </div>
         </div>
       </section>
+      <InteriorStory/>
       <section id="studio">
         <div className="fs-label">The studio</div>
         <h2>Formstead helps you design a home around <em>your plot.</em> Compare floor plans, walk through rooms and estimate what it could cost to build.</h2>
