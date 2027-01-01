@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
-import { buildScene, clamp, ease } from '../tour/house'
+import { clamp, ease } from '../tour/progress'
+import { startTour } from '../tour/startTour'
 import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400-italic.css'
@@ -77,6 +78,7 @@ export function Landing() {
   const root = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   const [active, setActive] = useState(0)
+  const [tourReady,setTourReady]=useState(false)
   const [chapter, setChapter] = useState(0)
   const [expanded, setExpanded] = useState(-1)
 
@@ -85,7 +87,7 @@ export function Landing() {
     const get = (selector: string) => el.querySelector<HTMLElement>(selector)!
     const tour = get('#tour')
     const stage = get('.fs-stage')
-    const house = buildScene(get('.fs-desk') as HTMLCanvasElement)
+    const house = startTour(get('.fs-desk'),()=>setTourReady(true))
     const hero = get('.fs-hero')
     const track = get('.fs-track')
     const processSection = get('#process')
@@ -97,10 +99,16 @@ export function Landing() {
     let previous = -1, index = -1, gallery = 0, section = 0
     function render(time: number) {
       frame = 0
-      const target = clamp(scrollY / span)
+      if(document.hidden)return
+      const offset=window.scrollY
+      const target=clamp(offset/span)
       const dt = Math.min(64, time - last)
       last = time
-      current += (target - current) * (1 - Math.exp(-dt / 90))
+      // Catch up quickly on a flick, soften mouse wheel steps, and never
+      // overshoot the exact position dictated by native scroll progress.
+      const lag = Math.abs(target-current)*span
+      const damping = 77-36*ease(h*.16,h*.95,lag)
+      current += (target-current)*-Math.expm1(-dt/damping)
       if (Math.abs(current - target) < .00006 || motion.matches) current = target
       else frame = requestAnimationFrame(render)
       const t = motion.matches ? 0 : current
@@ -154,12 +162,14 @@ export function Landing() {
     observer.observe(el)
     observer.observe(stage)
     window.addEventListener('scroll', update, { passive:true })
+    document.addEventListener('visibilitychange', update)
     motion.addEventListener('change', resize)
     return () => {
       house.dispose()
       observer.disconnect()
       cancelAnimationFrame(frame)
       window.removeEventListener('scroll', update)
+      document.removeEventListener('visibilitychange', update)
       motion.removeEventListener('change', resize)
     }
   }, [])
@@ -188,7 +198,7 @@ export function Landing() {
     <main>
       <section id="tour" aria-label="Two-storey house walkthrough">
         <div className="fs-stage">
-          <canvas className="fs-desk" role="img" aria-label="Two floor plans become a house. Enter through sliding doors and climb the spiral staircase." />
+          <div className="fs-desk" role="img" aria-label="Two floor plans become a house. Enter through sliding doors and climb the spiral staircase." />
           <div className="fs-vignette" />
           <div className="fs-caption fs-hero">
             <h1><Wordmark/></h1>
@@ -197,7 +207,8 @@ export function Landing() {
               <button className="fs-next" onClick={() => jump(1)}>Scroll to build <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
             </div>
           </div>
-          {chapter > 0 && <div className="fs-location"><span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}</div>}
+          {chapter > 0 && !tourReady && <div className="fs-location" role="status">Preparing walkthrough…</div>}
+          {chapter > 0 && tourReady && <div className="fs-location"><span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}</div>}
           <div className="fs-stops" aria-label="Tour stops">
             {chapters.map(({place},i) => <button key={place} aria-label={'Go to ' + place} aria-current={i===chapter?'step':undefined} onClick={() => jump(i)}><span/></button>)}
           </div>

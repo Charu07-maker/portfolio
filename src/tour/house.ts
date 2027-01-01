@@ -1,3 +1,6 @@
+import { softwareView } from './softwareView'
+import {batchTrim} from './batchTrim'
+import { drawingSurface } from './platform'
 import { exterior, facade } from './exterior'
 import { studio } from './studio'
 import { interiors } from './interiors'
@@ -6,12 +9,8 @@ import { roomLight } from './roomLight'
 import { print, daylight, surroundings, contactShadows, duvet, woven, cushionShape, joineryShape } from './finishes'
 import * as T from 'three'
 
-export const clamp=(n:number)=>Math.max(0,Math.min(n,1))
-export function ease(a:number,b:number,t:number){
-  const v=clamp((t-a)/(b-a))
-  return v*v*(3-2*v)
-}
-
+import {clamp,ease} from './progress'
+import type {View} from './platform'
 // All coordinates in metres. +Z is the street. Y is measured from finished floor.
 const level=3.4, clear=3.14, stairX=2.48, stairZ=.55, count=20
 const turn=Math.PI*2, outer=1.39, opening=1.46, pathRadius=.94
@@ -29,8 +28,8 @@ type Surface='counter'|'upholstery'|'lawn'|'water'|'bronze'|'tile'|'rug'|'matte'
 type Batch={matrix:T.Matrix4,color:number}
 type Phase={node:T.Group,from:number,to:number,batches:Map<Surface,Batch[]>}
 
-function texture(w:number,h:number,draw:(c:CanvasRenderingContext2D)=>void){
-  const page=document.createElement('canvas')
+function texture(w:number,h:number,draw:(c:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D)=>void){
+  const page=drawingSurface()
   page.width=w;page.height=h
   draw(page.getContext('2d')!)
   const map=new T.CanvasTexture(page)
@@ -117,30 +116,33 @@ function blueprint(marks:Mark[],floor:number){
   })
 }
 
-export function buildScene(canvas:HTMLCanvasElement){
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
-  renderer.toneMapping=T.ACESFilmicToneMapping
-  renderer.toneMappingExposure=1.09
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFShadowMap
-  renderer.shadowMap.autoUpdate=false
+export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>View){
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(52,1,.025,220)
-  const lighting=daylight(renderer,scene,camera)
-  let pending=0,settled=0
+  const context=canvas.getContext('webgl2',{antialias:true,alpha:false}) as WebGL2RenderingContext|null
+  const renderer=context?new T.WebGLRenderer({canvas,context,antialias:true,alpha:false}):null
+  if(renderer){
+    renderer.toneMapping=T.ACESFilmicToneMapping
+    renderer.toneMappingExposure=1.09
+    renderer.shadowMap.enabled=true
+    renderer.shadowMap.type=T.PCFShadowMap
+    renderer.shadowMap.autoUpdate=false
+  }
+  const lighting=renderer?daylight(renderer,scene,camera):softwareView(canvas,scene,camera,view)
+  let pending=0
   const refresh=()=>{
     clearTimeout(pending)
-    pending=window.setTimeout(()=>{
+    pending=self.setTimeout(()=>{
       pending=0
-      renderer.shadowMap.needsUpdate=true
-      outdoors.update(performance.now(),true)
+      if(renderer)renderer.shadowMap.needsUpdate=true
+      outdoors.update(performance.now(),true,view().moving)
       bounce.update(ease(.31,.45,last))
-      if(width&&!settled&&last>.04)lighting.draw(ease(.35,.46,last))
+      if(width&&!view().moving&&view().visible&&last>.04)lighting.draw(ease(.35,.46,last))
     },110)
   }
   const bounce=roomLight(refresh)
-  const finishes=palette(bounce.illuminate)
+  const finishes=palette(bounce.illuminate,refresh,!!renderer)
   const decor=interiors(finishes,bounce.illuminate)
-  const assets=surroundings(scene,refresh)
+  const assets=surroundings(scene,refresh,!!renderer)
   const contact=contactShadows()
   scene.background=new T.Color(0xf7e7cc)
   const fog=scene.fog=new T.Fog(0xffedd1,23,72)
@@ -182,29 +184,61 @@ export function buildScene(canvas:HTMLCanvasElement){
       c.fillRect(random()*512,random()*512,random()*6,random()*4)
     }
   })
-  const oakFloor=assets.scan('oak_wood_planks',.86)
+  const oakFloor=assets.scan('oak_wood_planks',.78)
   const materials={
-    counter:assets.scan('marble_01',.74),
+    counter:assets.scan('marble_01',.58),
     matte:new T.MeshStandardMaterial({roughness:.84}),
-    wood:new T.MeshStandardMaterial({map:wood,bumpMap:wood,bumpScale:.003,roughness:.48}),
-    stone:new T.MeshStandardMaterial({map:rock,bumpMap:rock,bumpScale:.008,roughness:.56}),
+    wood:new T.MeshStandardMaterial({map:wood,bumpMap:wood,bumpScale:.0025,roughness:.43}),
+    stone:new T.MeshStandardMaterial({map:rock,bumpMap:rock,bumpScale:.005,roughness:.65}),
     tile:new T.MeshStandardMaterial({roughness:.79}),
     upholstery:new T.MeshStandardMaterial({map:fabric,bumpMap:fabric,bumpScale:.008,roughness:.95}),
     rug:new T.MeshStandardMaterial({map:fabric,bumpMap:fabric,bumpScale:.022,roughness:1}),
-    bronze:new T.MeshStandardMaterial({metalness:.67,roughness:.31}),
+    bronze:new T.MeshStandardMaterial({metalness:.81,roughness:.28,envMapIntensity:1.32}),
     lawn:new T.MeshStandardMaterial({roughness:.98}),
     water:new T.MeshStandardMaterial({roughness:.13,metalness:.36,bumpMap:rock,bumpScale:.048}),
-    glass:new T.MeshPhysicalMaterial({transparent:true,opacity:.19,depthWrite:false,roughness:.065,metalness:.28,clearcoat:.88,clearcoatRoughness:.052,envMapIntensity:1.55}),
+    glass:new T.MeshPhysicalMaterial({transparent:true,opacity:.17,depthWrite:false,roughness:.045,metalness:0,ior:1.52,clearcoat:.9,clearcoatRoughness:.035,envMapIntensity:1.86}),
     lamp:new T.MeshBasicMaterial({toneMapped:false}),leaf:new T.MeshLambertMaterial(),
     round:new T.MeshStandardMaterial({roughness:.43}),
     soft:new T.MeshStandardMaterial({roughness:.64})
   }
   for(const mat of [oakFloor,materials.wood,materials.stone,materials.matte,materials.rug,materials.upholstery,materials.round,materials.counter,materials.bronze,materials.soft])bounce.illuminate(mat)
+  // Give instanced joinery a fixed grain size in metres. Mirrored and
+  // rotated parts retain their local grain direction as the house rises.
+  for(const [mat,scale] of [[materials.wood,1.65],[materials.stone,1.8],[materials.upholstery,.58],
+    [materials.rug,.64],[materials.counter,2.3]] as const){
+    const compile=mat.onBeforeCompile
+    mat.customProgramCacheKey=()=> 'grain-'+scale
+    mat.onBeforeCompile=(shader,gl)=>{
+      compile.call(mat,shader,gl)
+      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+        #include <uv_vertex>
+        #if defined(USE_INSTANCING) && defined(USE_MAP)
+          vec3 extent=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+          vec3 axis=abs(normal);
+          vec2 span=axis.y>.7?extent.xz:(axis.x>.7?extent.zy:extent.xy);
+          vMapUv=uv*span/${scale}+fract(instanceMatrix[3].xz*.47);
+          #ifdef USE_BUMPMAP
+            vBumpMapUv=vMapUv;
+          #endif
+          #ifdef USE_NORMALMAP
+            vNormalMapUv=vMapUv;
+          #endif
+          #ifdef USE_ROUGHNESSMAP
+            vRoughnessMapUv=vMapUv;
+          #endif
+        #endif
+      `)
+    }
+  }
   assets.surface(materials.lawn,'lawn-Diffuse.jpg',37)
   assets.surface(materials.lawn,'lawn-nor_gl.jpg',37,true)
   assets.surface(materials.tile,'concrete_floor_02-Diffuse.jpg',1)
   assets.surface(materials.tile,'concrete_floor_02-nor_gl.jpg',1,true)
   assets.surface(materials.matte,'painted_plaster_wall-nor_gl.jpg',2,true)
+  for(const map of [wood,rock]){
+    map.wrapS=map.wrapT=T.RepeatWrapping
+    map.anisotropy=4
+  }
   const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(.5,20,14)
   const shapes={counter:joineryShape(),matte:cube,wood:joineryShape(),glass:cube,stone:cube,lamp:cube,
     bronze:cube,lawn:cube,tile:cube,water:cube,rug:cube,upholstery:cushionShape(),
@@ -295,7 +329,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     box(-3.65,.25,1.65,.22,.65,3.1,0x85856e,'upholstery')
     group=furniture
     void assets.place(group.node,'/tour/materials/sofa_02/model.gltf',
-      [[-3.28,.033,1.65,3.04,1.02,1.07,Math.PI/2]],undefined,()=>sofa.node.removeFromParent())
+      [[-3.28,.033,1.65,3.04,1.02,1.07,Math.PI/2]],()=>sofa.node.removeFromParent())
     for(let j=0;j<3;j++)outline(-3.18,.68+j*.98,.8,.96)
     outline(-1.6,1.64,.78,1.47)
     group=phase(0,furniture.from,furniture.to)
@@ -304,13 +338,13 @@ export function buildScene(canvas:HTMLCanvasElement){
     box(-1.6,.396,1.64,.78,.056,1.47,marble,'counter')
     group=furniture
     void assets.place(group.node,'/tour/materials/modern_coffee_table_01/model.gltf',
-      [[-1.6,.038,1.64,.78,.414,1.47,0]],undefined,()=>temporaryTable.removeFromParent())
+      [[-1.6,.038,1.64,.78,.414,1.47,0]],()=>temporaryTable.removeFromParent())
     group=phase(0,furniture.from,furniture.to)
     const temporaryVase=group.node
     box(-1.7,.452,1.35,.15,.29,.15,linen,'round')
     group=furniture
     void assets.place(group.node,'/tour/materials/ceramic_vase_01/model.gltf',
-      [[-1.7,.453,1.35,.17,.31,.17,.5]],undefined,()=>temporaryVase.removeFromParent())
+      [[-1.7,.453,1.35,.17,.31,.17,.5]],()=>temporaryVase.removeFromParent())
     for(let i=0;i<11;i++){
       const a=i*2.4
       box(-1.7+.055*Math.cos(a),.71,1.35-.055*Math.sin(a),.006,.31,.006,moss,'round',a,-.31)
@@ -432,7 +466,7 @@ export function buildScene(canvas:HTMLCanvasElement){
     wall(6.74,5,.52,.2)
     windowBay(0,5,6.4,6,true)
     windowBay(5.13,5,2.7,3)
-    facade(group.node,finishes,floor)
+    facade(group.node,finishes,floor,!!renderer)
     // Maintain the existing seed for plants and the drafting table.
     for(let i=0;i<110;i++)random()
     for(const sx of [-6.26,-3.89]){
@@ -626,7 +660,7 @@ export function buildScene(canvas:HTMLCanvasElement){
   box(0,-.14,0,130,.14,130,0xe5e8d4,'lawn')
   group=phase(-.48,.399,.48)
   assets.landscape(group.node)
-  const outdoors=exterior(group.node,finishes,contact)
+  const outdoors=exterior(group.node,finishes,contact,!!renderer)
   // The pool terrace and approach garden are visible from the balcony.
   for(const side of [-1,1]){
     // Enclose the garden, leaving the front walk open to the slatted gate.
@@ -677,9 +711,10 @@ export function buildScene(canvas:HTMLCanvasElement){
       phase.node.add(mesh)
     }
     phase.batches.clear()
+    if(renderer)batchTrim(phase.node,decor.lights)
   }
   lighting.select(decor.lights)
-  bounce.bake()
+  if(renderer)bounce.bake()
   const table=new T.Group();scene.add(table)
   function flat(map:T.Texture,w:number,d:number,y:number){
     const mesh=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map,toneMapped:false}))
@@ -744,11 +779,8 @@ export function buildScene(canvas:HTMLCanvasElement){
     return T.MathUtils.lerp(a[k],b[k],u*u*(3-2*u))+duration*u*(1-u)*((1-u)*slope(i)-u*slope(i+1))
   }
   let width=0,height=0,last=-1,waves=0
-  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
   function ripple(){
-    if(document.hidden||reduced.matches||settled||pending||!width)return
-    const bounds=canvas.getBoundingClientRect()
-    if(bounds.bottom<=0||bounds.top>=innerHeight)return
+    if(!view().visible||view().reduced||view().moving||pending||!width)return
     outdoors.update(performance.now(),false)
     lighting.draw(1)
   }
@@ -758,8 +790,8 @@ export function buildScene(canvas:HTMLCanvasElement){
     if(width!==w||height!==h){
       last=-1
       width=w;height=h
-      renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,Math.sqrt(1750000/(w*h))))
-      renderer.setSize(w,h,false)
+      renderer?.setPixelRatio(Math.min(1.75,view().ratio,Math.sqrt(2100000/(w*h))))
+      renderer?.setSize(w,h,false)
     }
     const ratio=w/h,portrait=ratio<1.15
     camera.aspect=ratio
@@ -828,30 +860,27 @@ export function buildScene(canvas:HTMLCanvasElement){
     light.intensity=1.14-.37*outside
     fog.near-=outside*8
     fog.far-=outside*12
-    outdoors.update(performance.now(),true)
-    const animate=!reduced.matches&&((time>21&&time<24.2)||time>97.8)
-    if(animate&&!waves)waves=window.setInterval(ripple,1000/20)
+    outdoors.update(performance.now(),true,view().moving)
+    const animate=!!renderer&&!view().moving&&!view().reduced&&((time>21&&time<24.2)||time>97.8)
+    if(animate&&!waves)waves=self.setInterval(ripple,1000/20)
     if(!animate&&waves){clearInterval(waves);waves=0}
-    const previous=last
+    // Retain cached shadows between phases instead of rebuilding them on
+    // every camera step or recompiling materials whenever scrolling stops.
+    const moving=view().moving
+    if(renderer&&p>.04){
+      const change=Math.floor(last*18)!==Math.floor(p*18)
+      renderer.shadowMap.needsUpdate ||= last<=.04||(!moving&&p<.61)||(change&&Math.min(p,last)<.61)
+    }
     last=p
     bounce.update(ease(.31,.45,p))
     const shade=ease(.35,.46,p)
-    const moving=previous>=0&&p>.06
-    renderer.shadowMap.needsUpdate=previous<0||Math.floor(previous*34)!==Math.floor(p*34)&&Math.min(previous,p)<.6
-    clearTimeout(settled)
-    settled=0
     lighting.draw(shade,moving)
-    if(moving)settled=window.setTimeout(()=>{
-      settled=0
-      renderer.shadowMap.needsUpdate=p<.61||time>94||pending!==0
-      lighting.draw(shade)
-    },145)
   }
   function dispose(){
     clearInterval(waves)
     outdoors.dispose()
-    clearTimeout(settled)
     clearTimeout(pending)
+    finishes.disposeMaps()
     assets.dispose()
     bounce.dispose()
     lighting.dispose()
@@ -866,7 +895,7 @@ export function buildScene(canvas:HTMLCanvasElement){
         obj.material.dispose()
       }
     })
-    sun.shadow.dispose();renderer.dispose()
+    sun.shadow.dispose();renderer?.dispose()
   }
   return {render,dispose}
 }

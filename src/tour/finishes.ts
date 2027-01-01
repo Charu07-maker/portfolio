@@ -1,3 +1,4 @@
+import { drawingSurface } from './platform'
 import { EffectComposer, RenderPass, EffectPass, SelectiveBloomEffect, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing'
 import { N8AOPostPass } from 'n8ao'
 import * as T from 'three'
@@ -10,7 +11,7 @@ export const cushionShape=()=>new RoundedBoxGeometry(1,1,1,3,.16)
 export const joineryShape=()=>new RoundedBoxGeometry(1,1,1,1,.021)
 
 export function woven(){
-  const c=document.createElement('canvas')
+  const c=drawingSurface()
   c.width=c.height=512
   const ctx=c.getContext('2d')!
   const pixels=ctx.createImageData(512,512)
@@ -30,7 +31,7 @@ export function woven(){
 // Soft, local occlusion under furniture and along wall/floor intersections.
 // These are flat shadow receivers, independent of the moving daylight shadow.
 export function contactShadows(){
-  const patch=document.createElement('canvas')
+  const patch=drawingSurface()
   patch.width=patch.height=128
   const c=patch.getContext('2d')!
   const pixels=c.createImageData(128,128)
@@ -81,14 +82,25 @@ export function duvet(parent:T.Group,x:number,z:number,direction:number,accent:n
 }
 
 type Placement=[number,number,number,number,number,number,number]
-export function surroundings(scene:T.Scene,refresh:()=>void){
+export function surroundings(scene:T.Scene,refresh:()=>void,gpu:boolean){
   let disposed=false
   const maps=new Set<T.Texture>()
   const gltf=new GLTFLoader()
-  const loader=new T.TextureLoader()
+  const loader=typeof document==='undefined'?new T.ImageBitmapLoader().setOptions({imageOrientation:'flipY',colorSpaceConversion:'none'}):new T.TextureLoader()
+  function load(url:string,apply:(texture:T.Texture)=>void){
+    if(loader instanceof T.TextureLoader)loader.load(url,apply,undefined,errors)
+    else loader.load(url,image=>{
+      if(disposed){image.close();return}
+      const t=new T.Texture(image)
+      t.flipY=false
+      t.addEventListener('dispose',()=>image.close())
+      apply(t)
+    },undefined,errors)
+  }
   const errors=(error:unknown)=>{if(!disposed)console.warn('Optional tour asset unavailable',error)}
   function surface(mat:T.MeshStandardMaterial,file:string,tiles:number,normal=false){
-    loader.load(base+file,t=>{
+    if(!gpu){if(file==='lawn-Diffuse.jpg')mat.color.setHex(0x779252);return}
+    load(base+file,t=>{
       if(disposed){t.dispose();return}
       maps.add(t)
       t.wrapS=t.wrapT=T.RepeatWrapping
@@ -97,12 +109,13 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
       else {t.colorSpace=T.SRGBColorSpace;mat.map=t}
       mat.needsUpdate=true
       refresh()
-    },undefined,errors)
+    })
   }
   function scan(name:string,roughness:number){
     const mat=new T.MeshStandardMaterial({roughness,color:name.startsWith('oak')?0xbc9572:0xe5ddce})
+    if(!gpu)return mat
     for(const [kind,slot] of [['Diffuse','map'],['Rough','roughnessMap'],['nor_gl','normalMap']] as const){
-      loader.load('/tour/materials/'+name+'-'+kind+'.jpg',t=>{
+      load('/tour/materials/'+name+'-'+kind+'.jpg',t=>{
         if(disposed){t.dispose();return}
         maps.add(t)
         t.wrapS=t.wrapT=T.RepeatWrapping
@@ -112,11 +125,11 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
         mat.normalScale.setScalar(.52)
         mat.needsUpdate=true
         refresh()
-      },undefined,errors)
+      })
     }
     return mat
   }
-  new HDRLoader().load(base+'industrial_sunset_puresky-environment.hdr',t=>{
+  if(gpu)new HDRLoader().load(base+'industrial_sunset_puresky-environment.hdr',t=>{
     if(disposed){t.dispose();return}
     maps.add(t);t.mapping=T.EquirectangularReflectionMapping
     scene.environment=t;scene.background=t
@@ -126,15 +139,15 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
     refresh()
   },undefined,errors)
 
-  async function place(parent:T.Group,path:string,locations:Placement[],low?:string,onReady?:()=>void){
+  async function place(parent:T.Group,path:string,locations:Placement[],onReady?:()=>void){
     try{
-      const [source,proxy]=await Promise.all([gltf.loadAsync(path),low?gltf.loadAsync(low):undefined])
-      const model=proxy?.scene??source.scene
+      if(!gpu)return
+      const source=await gltf.loadAsync(path)
+      const model=source.scene
       const original=new Map<string,T.MeshStandardMaterial>()
       source.scene.traverse(m=>{
         if(m instanceof T.Mesh){
           original.set(m.material.name,m.material)
-          if(proxy)m.geometry.dispose()
           for(const t of Object.values(m.material))if(t instanceof T.Texture)maps.add(t)
         }
       })
@@ -162,21 +175,35 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
           material.dispose()
           material=glaze
         }
-        if(proxy)child.material.dispose()
         if(material.transparent||material.alphaTest>0){
           material.transparent=false;material.alphaTest=.38;material.depthWrite=true
           material.side=T.DoubleSide
         }
-        const copies=new T.InstancedMesh(child.geometry,material,locations.length)
-        locations.forEach(([x,y,z,w,h,d,angle],i)=>{
-          const m=new T.Matrix4().makeTranslation(x,y,z)
-          m.multiply(new T.Matrix4().makeRotationY(angle))
-          m.multiply(new T.Matrix4().makeScale(w/size.x,h/size.y,d/size.z))
-          m.multiply(new T.Matrix4().makeTranslation(-mid.x,-bounds.min.y,-mid.z))
-          copies.setMatrixAt(i,m.multiply(child.matrixWorld))
-        })
-        copies.castShadow=copies.receiveShadow=true
-        parent.add(copies)
+        // A single tree mesh around the entire property is always in the
+        // frustum. Split by garden sector without moving any instance.
+        const sectors=new Map<string,Placement[]>()
+        for(const location of locations){
+          const key=locations.length>8?Math.floor(location[0]/11)+'/'+Math.floor(location[2]/11):'all'
+          const batch=sectors.get(key)??[]
+          batch.push(location)
+          sectors.set(key,batch)
+        }
+        for(const batch of sectors.values()){
+          const copies=new T.InstancedMesh(child.geometry,material,batch.length)
+          batch.forEach(([x,y,z,w,h,d,angle],i)=>{
+            const m=new T.Matrix4().makeTranslation(x,y,z)
+            m.multiply(new T.Matrix4().makeRotationY(angle))
+            m.multiply(new T.Matrix4().makeScale(w/size.x,h/size.y,d/size.z))
+            m.multiply(new T.Matrix4().makeTranslation(-mid.x,-bounds.min.y,-mid.z))
+            copies.setMatrixAt(i,m.multiply(child.matrixWorld))
+            if(locations.length>8){
+              const tint=.9+.1*Math.sin(2.73*x+z)
+              copies.setColorAt(i,new T.Color(tint*.98,tint,tint*.94))
+            }
+          })
+          copies.castShadow=copies.receiveShadow=true
+          parent.add(copies)
+        }
       })
       onReady?.()
       refresh()
@@ -213,8 +240,8 @@ export function surroundings(scene:T.Scene,refresh:()=>void){
       }
 
     }
-    void place(parent,base+'garden-tree.glb',trees,base+'garden-tree-motion.glb')
-    void place(parent,base+'garden-shrub.glb',shrubs,base+'garden-shrub-motion.glb')
+    void place(parent,'/tour/garden-tree.glb',trees)
+    void place(parent,'/tour/garden-shrub.glb',shrubs)
   }
   return {surface,scan,landscape,place,dispose(){disposed=true;maps.forEach(t=>t.dispose())}}
 }
@@ -235,7 +262,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
     uniforms:{
       source:{value:buffer.texture},depthMap:{value:buffer.depthTexture},
       clip:{value:new T.Vector2(camera.near,camera.far)},
-      size:{value:new T.Vector2()},projection:{value:1},strength:{value:1}
+      size:{value:new T.Vector2()},taps:{value:16},projection:{value:1},strength:{value:1}
     },
     vertexShader:`
       varying vec2 vUv;
@@ -245,6 +272,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       uniform sampler2D source,depthMap;
       uniform vec2 clip,size;
       uniform float projection,strength;
+      uniform int taps;
       varying vec2 vUv;
       float depthAt(vec2 uv){
         float z=texture2D(depthMap,uv).r;
@@ -257,11 +285,12 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       void main(){
         vec3 color=texture2D(source,vUv).rgb;
         float z=depthAt(vUv), occlusion=0.;
-        if(z<30.){
+        if(strength>0.&&z<30.){
           float rotation=fract(dot(floor(gl_FragCoord.xy),vec2(.75487766,.56984029)))*3.14159;
           vec2 axis=vec2(cos(rotation),sin(rotation));
           for(int i=0;i<16;i++){
-            float t=(float(i)+1.)/16.;
+            if(i>=taps)break;
+            float t=(float(i)+1.)/float(taps);
             float radius=.012+.26*t*t;
             vec2 offset=axis*clamp(radius*projection/z,1.,75.)/size;
             float a=slope(z,depthAt(vUv+offset),radius);
@@ -270,7 +299,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
             axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
           }
         }
-        color*=exp(-min(1.18,occlusion*.088)*strength);
+        color*=exp(-min(1.18,occlusion*1.408/float(taps))*strength);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -286,7 +315,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
     const composer=new EffectComposer(renderer,{frameBufferType:T.HalfFloatType})
     composer.addPass(new RenderPass(scene,camera))
     const ao=new N8AOPostPass(scene,camera)
-    Object.assign(ao.configuration,{aoRadius:.32,distanceFalloff:.48,intensity:3.5,gammaCorrection:false,aoSamples:16,denoiseSamples:8})
+    Object.assign(ao.configuration,{aoRadius:.32,distanceFalloff:.48,intensity:2.55,gammaCorrection:false,aoSamples:16,denoiseSamples:8})
     composer.addPass(ao)
     const glow=new SelectiveBloomEffect(scene,camera,{luminanceThreshold:1.12,luminanceSmoothing:.16,intensity:.14,mipmapBlur:true})
     glow.selection.set(emitters)
@@ -294,24 +323,56 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
     composer.addPass(new EffectPass(camera,glow))
     const vignette=new VignetteEffect({darkness:.29,offset:.29})
     composer.addPass(new EffectPass(camera,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),vignette))
-    composer.addPass(new EffectPass(camera,new SMAAEffect()))
+    const smaa=new SMAAEffect()
+    if(typeof Image==='undefined'){
+      // A worker has no HTMLImageElement. Decode the same two lookup tables as bitmaps.
+      const lookup=async(url:string,search:boolean)=>{
+        const response=await fetch(url)
+        const image=await createImageBitmap(await response.blob(),{
+          imageOrientation:search?'flipY':'none',colorSpaceConversion:'none'
+        })
+        const texture=new T.Texture(image)
+        texture.flipY=false
+        texture.minFilter=texture.magFilter=search?T.NearestFilter:T.LinearFilter
+        texture.generateMipmaps=false;texture.needsUpdate=true
+        texture.addEventListener('dispose',()=>image.close())
+        if(search)smaa.weightsMaterial.searchTexture=texture
+        else smaa.weightsMaterial.areaTexture=texture
+      }
+      void Promise.all([lookup(SMAAEffect.searchImageDataURL,true),lookup(SMAAEffect.areaImageDataURL,false)])
+    }
+    composer.addPass(new EffectPass(camera,smaa))
     return {composer,glow,vignette}
   }
   const supported=renderer.extensions.has('EXT_color_buffer_float')
+  const screenSize=new T.Vector2()
+  let sampleTime=0,pressure=0
+  const tiers=[340000,530000,820000,1200000,1650000]
+  let tier=navigator.hardwareConcurrency<=4?1:2
   return {
     select(meshes:T.Mesh[]){emitters=meshes},
     interior(value:number){weight=value},
     draw(strength:number,moving=false){
-      if(supported&&weight>.001){
+      const now=performance.now()
+      if(moving&&sampleTime){
+        const dt=now-sampleTime
+        if(dt<175){
+          pressure=T.MathUtils.clamp(pressure+(dt>26?2:dt<19?-1:0),-55,12)
+          if(pressure>=12&&tier>0){tier--;pressure=0}
+          if(pressure<=-55&&tier<tiers.length-1){tier++;pressure=0}
+        }
+      }
+      sampleTime=moving?now:0
+      if(supported&&!moving&&weight>.001){
         const tone=renderer.toneMapping,exposure=renderer.toneMappingExposure,auto=renderer.autoClear
         try{
           renderer.toneMapping=T.NoToneMapping
           renderer.toneMappingExposure=exposure*(1-.12*weight)
           pipeline??=createPipeline()
           const {composer,glow,vignette}=pipeline
-          glow.intensity=.14*weight
+          glow.intensity=.18*weight
           vignette.darkness=.29*weight
-          const size=renderer.getSize(new T.Vector2())
+          const size=renderer.getSize(screenSize)
           composer.setSize(size.x,size.y,false)
           composer.render()
         }finally{
@@ -321,15 +382,16 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
         }
         return
       }
-      if(!supported||strength===0){renderer.render(scene,camera);return}
+      if(!supported||(!moving&&strength===0)){renderer.render(scene,camera);return}
       const size=renderer.getDrawingBufferSize(material.uniforms.size.value)
       const target=moving?motion:buffer
-      if(moving)size.multiplyScalar(Math.min(.85,Math.sqrt(510000/(size.x*size.y)))).floor()
+      if(moving)size.multiplyScalar(Math.min(1,Math.sqrt((strength===0?Math.max(tiers[tier],820000):tiers[tier])/(size.x*size.y)))).floor()
       target.setSize(size.x,size.y)
       material.uniforms.source.value=target.texture
       material.uniforms.depthMap.value=target.depthTexture
       material.uniforms.projection.value=size.y*camera.projectionMatrix.elements[5]*.5
-      material.uniforms.strength.value=strength
+      material.uniforms.strength.value=moving?(tier>1 ? .55*strength : 0):strength
+      material.uniforms.taps.value=moving?4:16
       renderer.setRenderTarget(target)
       renderer.render(scene,camera)
       renderer.setRenderTarget(null)
@@ -341,7 +403,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
 
 // Abstract, layered landscape prints share a horizon across the three frames.
 export function print(parent:T.Group,index:number,x:number,y:number,z:number,w:number,h:number,angle:number){
-  const sheet=document.createElement('canvas')
+  const sheet=drawingSurface()
   sheet.width=512;sheet.height=640
   const ctx=sheet.getContext('2d')!
   const palette=index<3?['#e9dec7','#d4b092','#b18569','#817768','#3f5550','#273b35']:
@@ -357,10 +419,13 @@ export function print(parent:T.Group,index:number,x:number,y:number,z:number,w:n
     }
     ctx.lineTo(512,640);ctx.fill()
   }
-  for(let i=0;i<62000;i++){
-    ctx.fillStyle=i%2?'#fff6d722':'#24180722'
-    ctx.fillRect(Math.random()*512,Math.random()*640,1.2,2.1)
+  // Apply paper grain in one pass instead of thousands of individual strokes.
+  const grain=ctx.getImageData(0,0,512,640)
+  for(let i=0;i<grain.data.length;i+=4){
+    const offset=(Math.random()-.5)*26
+    grain.data[i]+=offset;grain.data[i+1]+=offset;grain.data[i+2]+=offset
   }
+  ctx.putImageData(grain,0,0)
   const image=new T.CanvasTexture(sheet)
   image.colorSpace=T.SRGBColorSpace
   const frame=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({map:image,roughness:.86}))

@@ -11,11 +11,6 @@
     <script>
       if (location.pathname === '/') {
         document.documentElement.className = 'tour-boot'
-        const preload = document.createElement('link')
-        preload.rel = 'preload'
-        preload.as = 'image'
-        preload.href = '/tour/exterior.webp'
-        document.head.append(preload)
       } else {
         const fonts = document.createElement('link')
         fonts.rel = 'stylesheet'
@@ -24,9 +19,8 @@
       }
     </script>
     <style>
-      .tour-boot body {margin:0;background:#181a18}
+      .tour-boot body {margin:0;background:#4d3524}
       .tour-boot #root > [role=status] {visibility:hidden}
-      .tour-boot #root:has(> [role=status]) {background:url('/tour/exterior.webp') center/cover}
     </style>
     <title>Formstead — Villa &amp; Bungalow Design Studio</title>
   </head>

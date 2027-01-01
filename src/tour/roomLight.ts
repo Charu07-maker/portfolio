@@ -68,7 +68,14 @@ export function roomLight(refresh:()=>void){
         // Continuous concealed LED below the wall cupboards.
         float strip=length(vec2(localY-1.655,roomPos.z+4.73));
         pool+=(1.-upper)*(1.-smoothstep(.0,.96,strip))*(1.-smoothstep(2.58,2.82,abs(roomPos.x+.85)))*1.16;
-        outgoingLight+=diffuseColor.rgb*texture(indirectField,uvw).rgb*.34*inside;
+        // Light reflected from the oak floor warms the underside of furniture.
+        vec3 indirectLight=texture(indirectField,uvw).rgb;
+        float reflectedFloor=max(0.,-surfaceN.y)*(1.-smoothstep(.0,2.1,localY));
+        outgoingLight+=diffuseColor.rgb*(indirectLight*.42+
+          vec3(.093,.056,.03)*reflectedFloor*openness)*inside;
+        // Cool light from the glazed frontage, attenuated by the baked sky field.
+        float windowLight=smoothstep(1.25,5.,roomPos.z)*sky*max(0.,surfaceN.z+.28);
+        outgoingLight+=diffuseColor.rgb*vec3(.12,.16,.21)*windowLight*inside;
         // Warm wall wash from the bedroom valances and task lighting.
         float bedX=roomPos.x<0.?-5.55+.28*upper:5.55;
         float valance=length(vec2(localY-2.85,roomPos.z-(roomPos.x<0.?mix(.27,4.15,upper):.27)));

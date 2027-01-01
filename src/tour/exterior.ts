@@ -1,3 +1,4 @@
+import { drawingSurface } from './platform'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -55,7 +56,7 @@ function batchBoxes(g:T.Group){
     parts.forEach(p=>p.dispose())
   }
 }
-export function facade(g:T.Group,m:Finishes,upper:number){
+export function facade(g:T.Group,m:Finishes,upper:number,gpu=true){
   const cladding=m.stone.clone()
   cladding.color.set(0xd3bd96)
   cladding.roughness=.91
@@ -85,7 +86,7 @@ export function facade(g:T.Group,m:Finishes,upper:number){
     }
     box(g,0,1.108,6.82,14.59,.026,.074,m.walnut)
   }
-  batchBoxes(g)
+  if(gpu)batchBoxes(g)
 }
 
 function plants(g:T.Group,shadow:Contact){
@@ -130,6 +131,7 @@ function plants(g:T.Group,shadow:Contact){
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geo.setIndex(indices);geo.computeVertexNormals()
   const plants=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.79}))
+  plants.userData.indicesPerBlade=24
   plants.receiveShadow=true;g.add(plants)
 }
 
@@ -160,7 +162,7 @@ function pool(g:T.Group,m:Finishes){
   const normal=new T.DataTexture(rgba,n,n)
   normal.wrapS=normal.wrapT=T.RepeatWrapping;normal.magFilter=normal.minFilter=T.LinearFilter;normal.needsUpdate=true
   const water=new Water(new T.PlaneGeometry(5.25,5.62),{
-    textureWidth:512,textureHeight:512,waterNormals:normal,distortionScale:.38,
+    textureWidth:640,textureHeight:640,waterNormals:normal,distortionScale:.31,
     waterColor:0x098690,sunDirection:new T.Vector3(-.43,.36,.82).normalize(),sunColor:0xffdfa9
   })
   water.rotation.x=-Math.PI/2;water.position.set(x,.123,z)
@@ -206,7 +208,7 @@ function backdrop(g:T.Group){
   let seed=472
   const random=()=> (seed=seed*16807%2147483647)/2147483647
   for(const layer of [0,1]){
-    const canvas=document.createElement('canvas')
+    const canvas=drawingSurface()
     canvas.width=4096;canvas.height=384
     const ctx=canvas.getContext('2d')!
     ctx.fillStyle=layer?'#47543b':'#736d58';ctx.fillRect(0,249,4096,135)
@@ -227,7 +229,7 @@ function backdrop(g:T.Group){
   }
 }
 
-export function exterior(g:T.Group,m:Finishes,shadow:Contact){
+export function exterior(g:T.Group,m:Finishes,shadow:Contact,gpu=true){
   backdrop(g);plants(g,shadow)
   const surface=pool(g,m)
   sedan(g,5.44,12.66)
@@ -269,15 +271,18 @@ export function exterior(g:T.Group,m:Finishes,shadow:Contact){
   }
   box(g,0,.02,20.1,42,.037,3.43,slate)
   // Keep the planar reflection when only the small waves are changing.
-  batchBoxes(g)
+  if(gpu)batchBoxes(g)
   const water=surface.water,reflect=water.onBeforeRender
-  let dirty=true
+  let dirty=true,fast=false,lastReflection=-Infinity
   water.onBeforeRender=function(...args){
-    if(!dirty)return
+    const now=performance.now()
+    if(!dirty||(fast&&now-lastReflection<68))return
+    lastReflection=now
     dirty=false;reflect.apply(this,args)
   }
   return {
-    update(time:number,changed:boolean){
+    update(time:number,changed:boolean,moving=false){
+      fast=moving
       dirty ||=changed
       water.material.uniforms.time.value=time*.00054
     },
