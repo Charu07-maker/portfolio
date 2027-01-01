@@ -141,7 +141,6 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   }
   const bounce=roomLight(refresh)
   const finishes=palette(bounce.illuminate,refresh,!!renderer)
-  const decor=interiors(finishes,bounce.illuminate)
   const assets=surroundings(scene,refresh,!!renderer)
   const contact=contactShadows()
   scene.background=new T.Color(0xf7e7cc)
@@ -153,7 +152,8 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   sun.castShadow=true
   Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:.5,far:48})
   sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.mapSize.set(1536,1536);sun.shadow.radius=2.2;sun.shadow.normalBias=.012;sun.shadow.bias=-.0002
+  const shadowSize=navigator.hardwareConcurrency>=8?2048:1536
+  sun.shadow.mapSize.set(shadowSize,shadowSize);sun.shadow.radius=2.45;sun.shadow.normalBias=.009;sun.shadow.bias=-.00015
   scene.add(sun)
   const lamps:T.PointLight[]=[]
   for(const [x,z] of [[-2,2],[0,-3],[3,2],[-5.5,2],[5.5,2]]){
@@ -191,40 +191,55 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     wood:new T.MeshStandardMaterial({map:wood,bumpMap:wood,bumpScale:.0025,roughness:.43}),
     stone:new T.MeshStandardMaterial({map:rock,bumpMap:rock,bumpScale:.005,roughness:.65}),
     tile:new T.MeshStandardMaterial({roughness:.79}),
-    upholstery:new T.MeshStandardMaterial({map:fabric,bumpMap:fabric,bumpScale:.008,roughness:.95}),
+    upholstery:new T.MeshPhysicalMaterial({map:fabric,bumpMap:fabric,bumpScale:.011,roughness:.88,sheen:.47,sheenColor:0xe6dfd3,sheenRoughness:.73}),
     rug:new T.MeshStandardMaterial({map:fabric,bumpMap:fabric,bumpScale:.022,roughness:1}),
-    bronze:new T.MeshStandardMaterial({metalness:.81,roughness:.28,envMapIntensity:1.32}),
+    bronze:new T.MeshStandardMaterial({metalness:.87,roughness:.32,envMapIntensity:1.46}),
     lawn:new T.MeshStandardMaterial({roughness:.98}),
     water:new T.MeshStandardMaterial({roughness:.13,metalness:.36,bumpMap:rock,bumpScale:.048}),
-    glass:new T.MeshPhysicalMaterial({transparent:true,opacity:.17,depthWrite:false,roughness:.045,metalness:0,ior:1.52,clearcoat:.9,clearcoatRoughness:.035,envMapIntensity:1.86}),
+    glass:new T.MeshPhysicalMaterial({transparent:true,opacity:.135,depthWrite:false,roughness:.062,metalness:0,ior:1.52,clearcoat:.52,clearcoatRoughness:.04,envMapIntensity:1.72}),
     lamp:new T.MeshBasicMaterial({toneMapped:false}),leaf:new T.MeshLambertMaterial(),
     round:new T.MeshStandardMaterial({roughness:.43}),
     soft:new T.MeshStandardMaterial({roughness:.64})
+  }
+  const decor=interiors(finishes,bounce.illuminate,materials.counter)
+  // Keep views through the doors clear at normal incidence. Reflections
+  // strengthen as the camera moves parallel to a pane (Schlick falloff).
+  materials.glass.userData.glazing=true
+  materials.glass.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float edgeGlass=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),5.);
+      diffuseColor.a=mix(diffuseColor.a,.86,edgeGlass);
+      outgoingLight+=reflectedLight.indirectSpecular*(1.-diffuseColor.a)*2.4;
+      #include <opaque_fragment>
+    `)
   }
   for(const mat of [oakFloor,materials.wood,materials.stone,materials.matte,materials.rug,materials.upholstery,materials.round,materials.counter,materials.bronze,materials.soft])bounce.illuminate(mat)
   // Give instanced joinery a fixed grain size in metres. Mirrored and
   // rotated parts retain their local grain direction as the house rises.
   for(const [mat,scale] of [[materials.wood,1.65],[materials.stone,1.8],[materials.upholstery,.58],
-    [materials.rug,.64],[materials.counter,2.3]] as const){
+    [materials.rug,.64],[materials.counter,2.3],[materials.tile,1.85],[materials.matte,1.42]] as const){
     const compile=mat.onBeforeCompile
     mat.customProgramCacheKey=()=> 'grain-'+scale
     mat.onBeforeCompile=(shader,gl)=>{
       compile.call(mat,shader,gl)
       shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
         #include <uv_vertex>
-        #if defined(USE_INSTANCING) && defined(USE_MAP)
+        #ifdef USE_INSTANCING
           vec3 extent=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
           vec3 axis=abs(normal);
           vec2 span=axis.y>.7?extent.xz:(axis.x>.7?extent.zy:extent.xy);
-          vMapUv=uv*span/${scale}+fract(instanceMatrix[3].xz*.47);
+          vec2 surfaceUV=uv*span/${scale}+fract(instanceMatrix[3].xz*.47);
+          #ifdef USE_MAP
+            vMapUv=surfaceUV;
+          #endif
           #ifdef USE_BUMPMAP
-            vBumpMapUv=vMapUv;
+            vBumpMapUv=surfaceUV;
           #endif
           #ifdef USE_NORMALMAP
-            vNormalMapUv=vMapUv;
+            vNormalMapUv=surfaceUV;
           #endif
           #ifdef USE_ROUGHNESSMAP
-            vRoughnessMapUv=vMapUv;
+            vRoughnessMapUv=surfaceUV;
           #endif
         #endif
       `)
@@ -234,6 +249,9 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   assets.surface(materials.lawn,'lawn-nor_gl.jpg',37,true)
   assets.surface(materials.tile,'concrete_floor_02-Diffuse.jpg',1)
   assets.surface(materials.tile,'concrete_floor_02-nor_gl.jpg',1,true)
+  assets.surface(materials.tile,'concrete_floor_02-Rough.jpg',1)
+  assets.surface(materials.matte,'painted_plaster_wall-Rough.jpg',2)
+  assets.surface(materials.lawn,'lawn-Rough.jpg',37)
   assets.surface(materials.matte,'painted_plaster_wall-nor_gl.jpg',2,true)
   for(const map of [wood,rock]){
     map.wrapS=map.wrapT=T.RepeatWrapping
@@ -855,9 +873,9 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     fog.near=Math.max(20,eye.length()+9)
     fog.far=fog.near+65
     const outside=Math.max(ease(.38,.45,p)*(1-ease(27,31,time)),ease(95,98,time))
-    sun.color.set(0xffe2bc).lerp(new T.Color(0xffcb8f),outside)
+    sun.color.set(0xffe2bc).lerp(new T.Color(0xffd3a3),outside)
     sun.intensity=4.7-1.27*outside
-    light.intensity=1.14-.37*outside
+    light.intensity=1.14-.45*outside
     fog.near-=outside*8
     fog.far-=outside*12
     outdoors.update(performance.now(),true,view().moving)

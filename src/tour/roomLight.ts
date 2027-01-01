@@ -68,14 +68,21 @@ export function roomLight(refresh:()=>void){
         // Continuous concealed LED below the wall cupboards.
         float strip=length(vec2(localY-1.655,roomPos.z+4.73));
         pool+=(1.-upper)*(1.-smoothstep(.0,.96,strip))*(1.-smoothstep(2.58,2.82,abs(roomPos.x+.85)))*1.16;
+        // Overlapping cones from the three pendants above the island.
+        vec2 island=roomPos.xz-vec2(-1.03,-1.66);
+        float dx=island.x-clamp(floor(island.x/1.1+.5),-1.,1.)*1.1;
+        float drop=2.118-roomPos.y;
+        float cone=length(vec2(dx,island.y))/max(.16,drop);
+        pool+=.71*(1.-smoothstep(.16,.68,cone))*smoothstep(.0,.24,drop)
+          *max(0.,surfaceN.y)/(1.+.55*drop*drop);
         // Light reflected from the oak floor warms the underside of furniture.
         vec3 indirectLight=texture(indirectField,uvw).rgb;
         float reflectedFloor=max(0.,-surfaceN.y)*(1.-smoothstep(.0,2.1,localY));
-        outgoingLight+=diffuseColor.rgb*(indirectLight*.42+
+        outgoingLight+=diffuseColor.rgb*(indirectLight*.51+
           vec3(.093,.056,.03)*reflectedFloor*openness)*inside;
         // Cool light from the glazed frontage, attenuated by the baked sky field.
         float windowLight=smoothstep(1.25,5.,roomPos.z)*sky*max(0.,surfaceN.z+.28);
-        outgoingLight+=diffuseColor.rgb*vec3(.12,.16,.21)*windowLight*inside;
+        outgoingLight+=diffuseColor.rgb*vec3(.135,.18,.24)*windowLight*inside;
         // Warm wall wash from the bedroom valances and task lighting.
         float bedX=roomPos.x<0.?-5.55+.28*upper:5.55;
         float valance=length(vec2(localY-2.85,roomPos.z-(roomPos.x<0.?mix(.27,4.15,upper):.27)));

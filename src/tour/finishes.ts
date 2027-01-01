@@ -98,14 +98,41 @@ export function surroundings(scene:T.Scene,refresh:()=>void,gpu:boolean){
     },undefined,errors)
   }
   const errors=(error:unknown)=>{if(!disposed)console.warn('Optional tour asset unavailable',error)}
+  // Keep real diffuse scans available on devices with WebGL disabled.
+  // Limit CPU readback to one small texture per surface.
+  function softwareMap(mat:T.MeshStandardMaterial,url:string,repeat:number){
+    if(typeof createImageBitmap==='undefined')return
+    load(url,source=>{
+      if(disposed){source.dispose();return}
+      const tile=drawingSurface()
+      tile.width=tile.height=512
+      const ctx=tile.getContext('2d')!
+      // ImageBitmapLoader requests flipped rows for WebGL.
+      if(source.image instanceof ImageBitmap){
+        ctx.translate(0,512);ctx.scale(1,-1)
+      }
+      ctx.drawImage(source.image as ImageBitmap|HTMLImageElement,0,0,512,512)
+      source.dispose()
+      const map=new T.CanvasTexture(tile)
+      map.repeat.setScalar(repeat)
+      mat.map=map;mat.color.setHex(0xffffff)
+      maps.add(map)
+      refresh()
+    })
+  }
   function surface(mat:T.MeshStandardMaterial,file:string,tiles:number,normal=false){
-    if(!gpu){if(file==='lawn-Diffuse.jpg')mat.color.setHex(0x779252);return}
+    if(!gpu){
+      if(file==='lawn-Diffuse.jpg')mat.color.setHex(0x779252)
+      if(file.endsWith('-Diffuse.jpg'))softwareMap(mat,base+file,tiles)
+      return
+    }
     load(base+file,t=>{
       if(disposed){t.dispose();return}
       maps.add(t)
       t.wrapS=t.wrapT=T.RepeatWrapping
       t.repeat.set(tiles,tiles);t.anisotropy=4
       if(normal){mat.normalMap=t;mat.normalScale.setScalar(.28)}
+      else if(file.endsWith('-Rough.jpg'))mat.roughnessMap=t
       else {t.colorSpace=T.SRGBColorSpace;mat.map=t}
       mat.needsUpdate=true
       refresh()
@@ -113,7 +140,10 @@ export function surroundings(scene:T.Scene,refresh:()=>void,gpu:boolean){
   }
   function scan(name:string,roughness:number){
     const mat=new T.MeshStandardMaterial({roughness,color:name.startsWith('oak')?0xbc9572:0xe5ddce})
-    if(!gpu)return mat
+    if(!gpu){
+      softwareMap(mat,'/tour/materials/'+name+'-Diffuse.jpg',1)
+      return mat
+    }
     for(const [kind,slot] of [['Diffuse','map'],['Rough','roughnessMap'],['nor_gl','normalMap']] as const){
       load('/tour/materials/'+name+'-'+kind+'.jpg',t=>{
         if(disposed){t.dispose();return}
@@ -133,7 +163,7 @@ export function surroundings(scene:T.Scene,refresh:()=>void,gpu:boolean){
     if(disposed){t.dispose();return}
     maps.add(t);t.mapping=T.EquirectangularReflectionMapping
     scene.environment=t;scene.background=t
-    scene.environmentIntensity=.31
+    scene.environmentIntensity=.37
     scene.backgroundIntensity=.86
     scene.backgroundBlurriness=.045
     refresh()
@@ -300,6 +330,10 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
           }
         }
         color*=exp(-min(1.18,occlusion*1.408/float(taps))*strength);
+        // Subtle cool shadows, warm highlights. Zero on the drafting table.
+        float luma=dot(color,vec3(.2126,.7152,.0722));
+        vec3 balance=mix(vec3(.955,.99,1.035),vec3(1.035,1.005,.972),smoothstep(.06,1.1,luma));
+        color*=mix(vec3(1.),balance,strength);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -346,7 +380,7 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
   }
   const supported=renderer.extensions.has('EXT_color_buffer_float')
   const screenSize=new T.Vector2()
-  let sampleTime=0,pressure=0
+  let sampleTime=0,pressure=0,lastChange=0
   const tiers=[340000,530000,820000,1200000,1650000]
   let tier=navigator.hardwareConcurrency<=4?1:2
   return {
@@ -356,18 +390,19 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       const now=performance.now()
       if(moving&&sampleTime){
         const dt=now-sampleTime
-        if(dt<175){
+        if(dt<175&&now-lastChange>520){
           pressure=T.MathUtils.clamp(pressure+(dt>26?2:dt<19?-1:0),-55,12)
-          if(pressure>=12&&tier>0){tier--;pressure=0}
-          if(pressure<=-55&&tier<tiers.length-1){tier++;pressure=0}
+          if(pressure>=12&&tier>0){tier--;pressure=0;lastChange=now}
+          if(pressure<=-55&&tier<tiers.length-1){tier++;pressure=0;lastChange=now}
         }
       }
       sampleTime=moving?now:0
+      // Keep the same exposure across the motion and settled passes.
+      renderer.toneMappingExposure=1.09*(1-.09*weight)
       if(supported&&!moving&&weight>.001){
         const tone=renderer.toneMapping,exposure=renderer.toneMappingExposure,auto=renderer.autoClear
         try{
           renderer.toneMapping=T.NoToneMapping
-          renderer.toneMappingExposure=exposure*(1-.12*weight)
           pipeline??=createPipeline()
           const {composer,glow,vignette}=pipeline
           glow.intensity=.18*weight
@@ -390,8 +425,8 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       material.uniforms.source.value=target.texture
       material.uniforms.depthMap.value=target.depthTexture
       material.uniforms.projection.value=size.y*camera.projectionMatrix.elements[5]*.5
-      material.uniforms.strength.value=moving?(tier>1 ? .55*strength : 0):strength
-      material.uniforms.taps.value=moving?4:16
+      material.uniforms.strength.value=moving?(tier>0 ? .73*strength : 0):strength
+      material.uniforms.taps.value=moving?(tier>=3?8:4):16
       renderer.setRenderTarget(target)
       renderer.render(scene,camera)
       renderer.setRenderTarget(null)

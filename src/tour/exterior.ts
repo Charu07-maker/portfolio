@@ -77,6 +77,25 @@ export function facade(g:T.Group,m:Finishes,upper:number,gpu=true){
       wash(g,x,1.58+sign*.831,5.183,1.34,1.102,sign>0?0:Math.PI,1.85)
     }
   }
+  // Recessed glazing beads, anodised cover caps and sliding tracks.
+  // All trim belongs to the existing wall group on its own floor.
+  const frame=new T.MeshStandardMaterial({color:0x383c3e,metalness:.76,roughness:.35})
+  for(const [cx,width,count] of [[0,6.4,6],[5.13,2.7,3]]){
+    for(let i=0;i<=count;i++){
+      if(cx===0&&i===3)continue
+      const x=cx-width/2+i*width/count
+      box(g,x,1.43,5.069,.038,2.845,.016,frame)
+      box(g,x,1.43,4.93,.029,2.845,.013,frame)
+    }
+    for(const y of [.065,2.796])box(g,cx,y,5.038,width,.019,.052,frame)
+  }
+  for(const z of [5.101,5.162])box(g,0,.012,z,4.32,.022,.014,frame)
+  for(let j=0;j<11;j++){
+    const x=3.39+j*.17
+    for(const y of [.048,3.014])box(g,x,y,5.2,.082,.065,.246,frame)
+  }
+  // A slim drip edge casts a shadow under the timber soffit.
+  box(g,0,3.032,6.079,14.84,.024,.062,frame)
   box(g,0,3.069,5.855,14.75,.018,.032,glow)
   box(g,0,3.084,6.103,14.86,.046,.032,m.dark)
   if(upper){
@@ -162,23 +181,27 @@ function pool(g:T.Group,m:Finishes){
   const normal=new T.DataTexture(rgba,n,n)
   normal.wrapS=normal.wrapT=T.RepeatWrapping;normal.magFilter=normal.minFilter=T.LinearFilter;normal.needsUpdate=true
   const water=new Water(new T.PlaneGeometry(5.25,5.62),{
-    textureWidth:640,textureHeight:640,waterNormals:normal,distortionScale:.31,
+    textureWidth:768,textureHeight:768,waterNormals:normal,distortionScale:.235,
     waterColor:0x098690,sunDirection:new T.Vector3(-.43,.36,.82).normalize(),sunColor:0xffdfa9
   })
   water.rotation.x=-Math.PI/2;water.position.set(x,.123,z)
   const shader=water.material
   shader.uniforms.size.value=14
-  shader.fragmentShader=shader.fragmentShader.replace('float rf0 = 0.02;', 'float rf0 = 0.22;')
+  shader.fragmentShader=shader.fragmentShader.replace('float rf0 = 0.02;', 'float rf0 = 0.085;')
     .replace('vec3 outgoingLight = albedo;',`
       vec2 coord=worldPosition.xz-vec2(-4.86,11.36);
-      vec2 tile=coord+surfaceNormal.xz*.29;
+      vec2 tile=coord+surfaceNormal.xz*.22;
       float depth=smoothstep(.0,.48,min(2.625-abs(tile.x),2.81-abs(tile.y)));
       float caustic=sin(21.*tile.x+2.*sin(11.*tile.y+time))+cos(26.*tile.y+sin(14.*tile.x-time));
       vec2 grid=abs(fract(tile*6.)-.5);
-      float lines=smoothstep(.43,.5,max(grid.x,grid.y));
+      float aa=max(.008,fwidth(max(grid.x,grid.y)));
+      float lines=smoothstep(.48-aa,.48+aa,max(grid.x,grid.y));
+      float sunFleck=pow(max(0.,1.-abs(caustic)*.67),6.);
       vec3 bed=mix(vec3(.05,.44,.41),vec3(.005,.178,.21),depth);
       if(tile.y < -1.72 && tile.x > 1.48)bed+=vec3(.08,.16,.14)*floor((tile.x-1.48)*3.);
-      bed*=1.+.16*lines+.56*pow(max(0.,caustic*.5),5.);
+      bed*=1.-.20*lines+.34*sunFleck+.21*pow(max(0.,caustic*.5),5.);
+      bed*=mix(.72,1.,getShadowMask());
+      bed=mix(bed,vec3(.013,.18,.21),.23*depth);
       vec3 outgoingLight=mix(bed,reflectionSample+specularLight,reflectance);
     `)
   g.add(water)
@@ -276,7 +299,7 @@ export function exterior(g:T.Group,m:Finishes,shadow:Contact,gpu=true){
   let dirty=true,fast=false,lastReflection=-Infinity
   water.onBeforeRender=function(...args){
     const now=performance.now()
-    if(!dirty||(fast&&now-lastReflection<68))return
+    if(!dirty||(fast&&now-lastReflection<50))return
     lastReflection=now
     dirty=false;reflect.apply(this,args)
   }

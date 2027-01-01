@@ -64,3 +64,26 @@ test('render the newest scroll position and refine once motion stops', t => {
   assert.equal(worker.terminated, true)
   assert.equal(observer, null)
 })
+
+import { followScroll } from '../src/tour/progress.ts'
+
+test('wheel motion settles at the same position at either refresh rate and reverses without overshoot', () => {
+  function trace(dt) {
+    let state = { value: 0, speed: 0 }
+    for (let t = 0; t < 96; t += dt) {
+      const next = followScroll(state.value, .1, state.speed, dt, .12)
+      assert.ok(next.value >= state.value && next.value <= .1)
+      state = next
+    }
+    return state
+  }
+  const a = trace(16), b = trace(8)
+  assert.ok(Math.abs(a.value - b.value) < 1e-8)
+  let state = a
+  for (let i = 0; i < 50; i++) {
+    const next = followScroll(state.value, 0, state.speed, 16, .1)
+    assert.ok(next.value >= 0 && next.value <= state.value)
+    state = next
+  }
+  assert.deepEqual(state, { value: 0, speed: 0 })
+})

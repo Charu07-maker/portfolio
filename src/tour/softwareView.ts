@@ -14,6 +14,7 @@ export function softwareView(canvas:HTMLCanvasElement|OffscreenCanvas,scene:T.Sc
   const simple=new WeakMap<T.BufferGeometry,T.BufferGeometry>()
   const color=new T.Color(),tint=new T.Color(),world=new T.Matrix4(),modelView=new T.Matrix4()
   const frustum=new T.Frustum(),clip=new T.Matrix4(),sphere=new T.Sphere()
+  const sight=new T.Vector3()
   const normal=new T.Vector3(),light=new T.Vector3(-.44,.82,.52).normalize()
   const normalMatrix=new T.Matrix3(),a=point(),b=point(),c=point(),p=point(),q=point()
   let w=0,h=0,fx=0,fy=0,frame:ImageData,depth=new Float32Array(0)
@@ -159,6 +160,53 @@ export function softwareView(canvas:HTMLCanvasElement|OffscreenCanvas,scene:T.Sc
       }
     }
   }
+  // Reconstruct the surface under each pixel from reciprocal depth.
+  // Add local lighting without tracing secondary rays on CPU-only devices.
+  function roomExposure(){
+    const m=camera.matrixWorld.elements,pixels=frame.data
+    for(let y=0,i=0;y<h;y++){
+      const v=(h*.5-y)/fy
+      const ox=m[4]*v-m[8],oy=m[5]*v-m[9],oz=m[6]*v-m[10]
+      for(let x=0;x<w;x++,i++){
+        if(depth[i]<.036)continue
+        const d=1/depth[i],u=(x-w*.5)/fx
+        const X=m[12]+d*(ox+m[0]*u),Y=m[13]+d*(oy+m[1]*u),Z=m[14]+d*(oz+m[2]*u)
+        let warm=0,level=1
+        if(Math.abs(X)<7.18&&Math.abs(Z)<5.055&&Y>-.03&&Y<6.6){
+          const height=Y>3.33?Y-3.4:Y
+          const window=Math.max(0,1-Math.abs(Z-4.8)*.17)
+          level=.84+.19*window+.06*Math.min(1,height)
+          if(Y<3.2&&Z<-.7&&X>-3.6&&X<1.88){
+            const dx=X+1.03-1.1*Math.max(-1,Math.min(1,Math.round((X+1.03)/1.1)))
+            const r=dx*dx+(Z+1.66)**2
+            warm+=.34/(1+4*r+2*(Y-1.03)**2)+.56/(1+8*((Z+4.74)**2+(Y-1.61)**2))
+          }
+          if(Math.abs(X)>4.1){
+            const dz=Z-(X<0&&Y>3.33?3.77:.65)
+            warm+=.52/(1+4*((Math.abs(Math.abs(X)-5.55)-1.15)**2+(height-.83)**2+dz*dz))
+          }
+        }else if(X> -7.485&&X< -2.235&&Z>8.55&&Z<14.17&&Math.abs(Y+.357)<.004){
+          // Ripples and refracted caustics on the shallow pool bed.
+          const ripple=Math.sin(13*X+2*Math.sin(Z*4))+Math.cos(16*Z+Math.sin(7*X))
+          const fresnel=(1-Math.min(1,(m[13]-Y)/d))**4
+          const glint=1/(1+22*ripple*ripple)
+          const j=i*4
+          pixels[j]=11+93*fresnel+23*glint
+          pixels[j+1]=101+72*fresnel+48*glint+10*ripple
+          pixels[j+2]=108+75*fresnel+39*glint+8*ripple
+          continue
+        }else if(Z>5.12&&Z<5.38&&X< -3.2&&Y>0){
+          const dx=Math.min(Math.abs(X+6.26),Math.abs(X+3.89))
+          const dy=Math.abs(Y%3.4-1.58)
+          warm=.74*Math.max(0,1-dx/(.15+dy*.38))*Math.max(0,1-dy*.63)
+        }
+        const j=i*4
+        pixels[j]=pixels[j]*(level*1.025+warm)+warm*26
+        pixels[j+1]=pixels[j+1]*(level+warm*.55)+warm*12
+        pixels[j+2]=pixels[j+2]*(level*.978+warm*.18)+4
+      }
+    }
+  }
   const transparent:T.Mesh[]=[]
   function mesh(object:T.Mesh){
     const mat=object.material as T.MeshStandardMaterial
@@ -179,6 +227,11 @@ export function softwareView(canvas:HTMLCanvasElement|OffscreenCanvas,scene:T.Sc
       sphere.copy(geo.boundingSphere!).applyMatrix4(world)
       if(!frustum.intersectsSphere(sphere))continue
       if(moving&&sphere.radius*fy<1.25*sphere.center.distanceTo(camera.position))continue
+      if(mat.userData.glazing){
+        sight.subVectors(camera.position,sphere.center).normalize()
+        normal.set(0,0,1).transformDirection(world)
+        opacity=mat.opacity+.66*(1-Math.abs(normal.dot(sight)))**5
+      }
       if(water)color.setHex(0x378d8e)
       else color.copy(mat.color)
       if(instances?.instanceColor){instances.getColorAt(j,tint);color.multiply(tint)}
@@ -240,6 +293,7 @@ export function softwareView(canvas:HTMLCanvasElement|OffscreenCanvas,scene:T.Sc
         else mesh(m)
       })
       if(!moving&&progress>.045)contactShade()
+      if(progress>.21)roomExposure()
       transparent.forEach(mesh)
       ctx.putImageData(frame,0,0)
     },

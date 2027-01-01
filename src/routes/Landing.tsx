@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
-import { clamp, ease } from '../tour/progress'
+import { clamp, ease, followScroll } from '../tour/progress'
 import { startTour } from '../tour/startTour'
 import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/inter'
@@ -95,22 +95,20 @@ export function Landing() {
     const motion = matchMedia('(prefers-reduced-motion: reduce)')
     let w = 0, h = 0, span = 0, travel = 0, galleryTop = 0, distance = 0
     let positions: number[] = []
-    let frame = 0, last = 0, current = 0
+    let frame = 0, last = 0, current = 0, speed = 0
     let previous = -1, index = -1, gallery = 0, section = 0
     function render(time: number) {
       frame = 0
       if(document.hidden)return
       const offset=window.scrollY
       const target=clamp(offset/span)
-      const dt = Math.min(64, time - last)
+      const dt = Math.max(0, Math.min(64, time - last))
       last = time
-      // Catch up quickly on a flick, soften mouse wheel steps, and never
-      // overshoot the exact position dictated by native scroll progress.
-      const lag = Math.abs(target-current)*span
-      const damping = 77-36*ease(h*.16,h*.95,lag)
-      current += (target-current)*-Math.expm1(-dt/damping)
-      if (Math.abs(current - target) < .00006 || motion.matches) current = target
-      else frame = requestAnimationFrame(render)
+      const lag = Math.abs(target-current)*span/Math.max(1,h)
+      const nextPosition = followScroll(current,target,speed,dt,lag)
+      current = motion.matches ? target : nextPosition.value
+      speed = motion.matches ? 0 : nextPosition.speed
+      if (current !== target) frame = requestAnimationFrame(render)
       const t = motion.matches ? 0 : current
       if (previous !== t) {
         house.render(t,w,h)
@@ -154,6 +152,7 @@ export function Landing() {
       track.style.transform = 'translate3d(' + (-travel * gallery) + 'px,0,0)'
       positions = sections.map(s => s.offsetTop)
       previous = -1
+      speed = 0
       current = clamp(scrollY / span)
       update()
     }

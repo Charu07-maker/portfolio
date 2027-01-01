@@ -3,7 +3,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { palette } from './living'
 
-export function interiors(m:ReturnType<typeof palette>, illuminate:(m:T.MeshStandardMaterial)=>void){
+export function interiors(m:ReturnType<typeof palette>, illuminate:(m:T.MeshStandardMaterial)=>void, marble:T.MeshStandardMaterial){
   const {walnut,brass,stone,wool,linen,clay,dark,sage,plaster}=m
   const lights:T.Mesh[]=[]
   const lit=new T.MeshBasicMaterial({color:new T.Color(4.6,2.55,1.1)})
@@ -167,8 +167,11 @@ export function interiors(m:ReturnType<typeof palette>, illuminate:(m:T.MeshStan
       }
       slab(-.85,.049,-4.57,5.39,.083,.5,dark)
       slab(-.85,1.674,-4.535,5.39,.012,.028,lit)
-      slab(-1,.973,-1.66,3.7,.084,1.1,stone)
-      for(const edge of [-1,1])slab(-1+edge*1.81,.47,-1.66,.08,.922,1.10,stone)
+      // Mitred waterfall island with a shadow line and flush brass inlay.
+      slab(-1,.973,-1.66,3.7,.084,1.1,marble,.004)
+      slab(-1,.922,-1.136,3.47,.017,.026,dark)
+      slab(-1,.909,-1.127,3.47,.008,.017,brass,.002)
+      for(const edge of [-1,1])slab(-1+edge*1.81,.47,-1.66,.08,.922,1.10,marble,.004)
       slab(-1,.902,-1.16,3.42,.013,.028,lit)
       for(const x of [-2.13,-1.03,.07]){
         cylinder(x,2.745,-1.66,.009,.79,dark)
@@ -176,10 +179,14 @@ export function interiors(m:ReturnType<typeof palette>, illuminate:(m:T.MeshStan
         cylinder(x,2.352,-1.66,.038,.076,brass)
         cylinder(x,2.225,-1.66,.19,.205,brass,.092)
         cylinder(x,2.118,-1.66,.179,.013,lit)
+        cylinder(x,2.128,-1.66,.195,.012,dark)
+        cylinder(x,2.366,-1.66,.051,.018,brass)
         cylinder(x,.716,-.69,.224,.029,brass)
         const seat=add(new T.SphereGeometry(1,44,24),sage,x,.755,-.69)
         seat.scale.set(.228,.063,.228)
       }
+      for(const x of [-1.58,-.72])cylinder(x,.985,-4.63,.035,.058,brass)
+      cylinder(-1.15,.971,-4.71,.051,.032,brass)
       stem([[-1.15,.956,-4.71],[-1.15,1.316,-4.71],[-1.15,1.39,-4.58],[-1.15,1.34,-4.415],[-1.15,1.25,-4.415]],.019,brass)
       for(let i=0;i<2;i++){
         const x=-.54+i*.27,h=.315+i*.135
