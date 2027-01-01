@@ -219,9 +219,9 @@ function backdrop(g:T.Group){
     fragmentShader:`varying vec3 dir;
       void main(){
         vec3 v=normalize(dir);
-        float sun=max(dot(v,normalize(vec3(-.43,.18,.85))),0.);
-        vec3 sky=mix(vec3(1.48,.694,.328),vec3(.22,.36,.59),smoothstep(.006,.42,v.y));
-        sky=mix(sky,vec3(.08,.19,.38),smoothstep(.25,.87,v.y));
+        float sun=max(dot(v,normalize(vec3(-4.5,5.8,16.))),0.);
+        vec3 sky=mix(vec3(.93,.52,.34),vec3(.115,.235,.46),smoothstep(-.045,.32,v.y));
+        sky=mix(sky,vec3(.028,.076,.18),smoothstep(.21,.82,v.y));
         sky+=vec3(1.,.58,.23)*(pow(sun,14.)*.69+pow(sun,220.)*1.9+pow(sun,22000.)*6.);
         gl_FragColor=vec4(sky,1.);
         #include <tonemapping_fragment>

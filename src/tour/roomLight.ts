@@ -37,6 +37,7 @@ export function roomLight(refresh:()=>void){
       shader.uniforms.indirectField={value:indirect}
       shader.uniforms.roomField={value:volume}
       shader.uniforms.bounce=intensity
+      shader.uniforms.walkFinish={value:material.userData.walkFinish??new T.Vector3(-1,0,0)}
       shader.vertexShader='varying vec3 roomPos;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
         vec4 pHouse=vec4(transformed,1.);
@@ -45,7 +46,7 @@ export function roomLight(refresh:()=>void){
         #endif
         roomPos=(modelMatrix*pHouse).xyz;
       `)
-      shader.fragmentShader='varying vec3 roomPos; uniform highp sampler3D roomField,indirectField; uniform float bounce;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.fragmentShader='varying vec3 roomPos; uniform highp sampler3D roomField,indirectField; uniform float bounce; uniform vec3 walkFinish;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 surfaceN=transformDirectionByInverseViewMatrix(normal,viewMatrix);
         vec3 probe=roomPos+surfaceN*.14;
         vec3 uvw=(probe+vec3(7.5,.375,5.5))/vec3(15.,7.5,11.);
@@ -56,7 +57,21 @@ export function roomLight(refresh:()=>void){
         float openness=smoothstep(.04,.86,exposure.g);
         vec3 ambient=vec3(.26,.21,.17)+vec3(.36,.35,.34)*openness+vec3(.79,.89,1.01)*sky;
         vec3 houseDirectRadiance=reflectedLight.directDiffuse+reflectedLight.directSpecular;
-        outgoingLight=mix(outgoingLight,(outgoingLight-houseDirectRadiance)*ambient+houseDirectRadiance*(.6+.4*openness),inside);
+        vec4 houseIrradiance=texture(indirectField,uvw);
+        // Project the two glazed bays and their uprights onto both storeys.
+        float depthToBay=max(0.,5.-roomPos.z);
+        float hitX=roomPos.x-depthToBay*.28125;
+        float hitY=mod(roomPos.y,3.4)+depthToBay*.3625;
+        float rightBay=step(3.5,hitX);
+        float bayX=hitX-rightBay*5.13;
+        float widthBay=mix(3.2,1.35,rightBay);
+        float pane=mix(6.,3.,rightBay);
+        float upright=abs(fract((bayX/widthBay+.99999)*.5*pane+.5)-.5);
+        float aperture=(1.-smoothstep(widthBay-.06,widthBay+.03,abs(bayX)))
+          *(1.-smoothstep(2.68,2.81,hitY))*smoothstep(.016,.07,upright);
+        float sunlight=houseIrradiance.a*aperture;
+        vec3 directWeight=vec3(.24+.27*openness)+vec3(.83,.69,.48)*sunlight;
+        outgoingLight=mix(outgoingLight,(outgoingLight-houseDirectRadiance)*ambient+houseDirectRadiance*directWeight,inside);
         float localY=mod(roomPos.y,3.4);
         float upper=step(3.34,roomPos.y);
         // Warm practical lights on either side of each headboard.
@@ -76,7 +91,7 @@ export function roomLight(refresh:()=>void){
         pool+=.71*(1.-smoothstep(.16,.68,cone))*smoothstep(.0,.24,drop)
           *max(0.,surfaceN.y)/(1.+.55*drop*drop);
         // Light reflected from the oak floor warms the underside of furniture.
-        vec3 indirectLight=texture(indirectField,uvw).rgb;
+        vec3 indirectLight=houseIrradiance.rgb;
         float reflectedFloor=max(0.,-surfaceN.y)*(1.-smoothstep(.0,2.1,localY));
         outgoingLight+=diffuseColor.rgb*(indirectLight*.51+
           vec3(.093,.056,.03)*reflectedFloor*openness)*inside;
@@ -95,7 +110,29 @@ export function roomLight(refresh:()=>void){
         pool+=.88*exp(-5.*wallStrip)*(1.-smoothstep(.87,1.,abs(roomPos.x-5.48)));
         float cove=length(vec2(roomPos.x+3.96,roomPos.y-3.075));
         pool+=2.15*exp(-cove*7.)*(1.-smoothstep(2.92,3.16,abs(roomPos.z-.64)));
-        outgoingLight+=diffuseColor.rgb*vec3(1.,.55,.22)*pool*inside;
+        outgoingLight+=diffuseColor.rgb*vec3(1.,.57,.265)*pool*inside;
+        // The travel renderer has no environment map. Approximate the bright
+        // frontage in reflection space, broadening the lobe on rough finishes.
+        if(walkFinish.x>=0.){
+          vec3 eyeRay=normalize(roomPos-cameraPosition);
+          vec3 reflectedRay=reflect(eyeRay,surfaceN);
+          float grazing=pow(1.-clamp(abs(dot(eyeRay,surfaceN)),0.,1.),5.);
+          float gloss=1.-walkFinish.x;
+          vec3 hit=roomPos+reflectedRay*depthToBay/max(.01,reflectedRay.z);
+          float blur=.08+walkFinish.x*1.35;
+          float border=max(min(abs(hit.x)-3.2,abs(hit.x-5.13)-1.35),abs(hit.y-upper*3.4-1.43)-1.4);
+          float opening=(1.-smoothstep(-blur,blur,border))*smoothstep(.0,.16,reflectedRay.z);
+          vec3 env=mix(vec3(.075,.057,.038),vec3(.52,.73,1.),smoothstep(-.12,.26,reflectedRay.y));
+          if(walkFinish.z>.5){
+            outgoingLight=env+diffuseColor.rgb*.09;
+            diffuseColor.a=mix(.15,.79,grazing);
+          }else{
+            vec3 spec=mix(vec3(.045),diffuseColor.rgb,walkFinish.y);
+            vec3 radiance=mix(env,vec3(.035,.027,.021)+vec3(.74,.87,1.)*opening,inside);
+            outgoingLight*=1.-.48*walkFinish.y;
+            outgoingLight+=radiance*mix(spec,vec3(1.),grazing)*gloss*gloss;
+          }
+        }
         #include <opaque_fragment>
       `)
     }

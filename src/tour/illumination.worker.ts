@@ -58,6 +58,12 @@ self.onmessage=({data}:{data:number[][]})=>{
   // One diffuse bounce. Use the irradiance in the last empty cell on
   // each ray and tint it by the first surface hit, in linear colour.
   const indirect=new Uint8Array(total*4)
+  // Store sun visibility in the unused alpha channel. Follow the key light
+  // direction through partitions and furniture, with a small penumbra.
+  const sunlight=[-.023,0,.023].map(delta=>Array.from({length:nz},(_,i)=>{
+    const z=i+1
+    return [Math.round(z*(-4.5/16+delta)),Math.round(z*(5.8/16-delta)),z]
+  }))
   const linear=Float32Array.from({length:256},(_,i)=>(i/255)**2.2)
   for(let z=4;z<84;z++)for(let y=3;y<57;y++)for(let x=4;x<116;x++){
     const id=index(x,y,z)
@@ -82,6 +88,13 @@ self.onmessage=({data}:{data:number[][]})=>{
     indirect[4*id]=Math.min(255,r/rays.length)
     indirect[4*id+1]=Math.min(255,g/rays.length)
     indirect[4*id+2]=Math.min(255,b/rays.length)
+    sunRay: for(const ray of sunlight){
+      for(const [dx,dy,dz] of ray){
+        if(x+dx<0||y+dy>=ny||z+dz>=nz)break
+        if(solid[index(x+dx,y+dy,z+dz)])continue sunRay
+      }
+      indirect[4*id+3]+=85
+    }
   }
   self.postMessage({light,indirect})
 }

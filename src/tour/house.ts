@@ -393,7 +393,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     const furniture=group
     // The sofa and prints are visible from the doorway. Show them before
     // the heavier textiles and plants come into close view.
-    const seating=phase(0,furniture.from,furniture.to,28.5)
+    const seating=phase(0,furniture.from,furniture.to,25.8)
     const sofa=phase(0,furniture.from,furniture.to,seating.detailFrom)
     const rug=new T.Mesh(cube,new T.MeshLambertMaterial({color:0xe9dbc3}))
     rug.scale.set(3.9,.023,3.45)
@@ -479,6 +479,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     }
   }
   const doors:T.Group[]=[]
+  const elevations=new Set<T.Group>()
   for(floor=0;floor<2;floor++){
     const y=floor*level,t=floor?.225:.045
     group=phase(y-(floor?.26:.46),t,t+.045,25.5)
@@ -516,6 +517,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
       box(0,0,5.99,14.9,.26,1.8,marble,'stone')
     }
     group=phase(y,t+.028,t+.114,33.5)
+    elevations.add(group.node)
     for(const side of [-1,1]){
       // A real opening in the side elevation with a sill and curtain track.
       wall(side*7,-1.98,.2,6.24)
@@ -569,7 +571,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
       box(x,3.105,-3.75+j*2.5,.18,.035,.18,0xffeaca,'round')
     // Keep the same construction timings. The last two arguments scope
     // furnishing detail to the portion of the route that can see this room.
-    group=floor?phase(y,t+.065,t+.14,67,98):phase(y,t+.065,t+.14,39,57)
+    group=floor?phase(y,t+.065,t+.14,67,98):phase(y,t+.065,t+.14,26.8,57)
     if(!floor){lounge();kitchen()}
     else{
       outline(-1.94,2.61,.9,2.8)
@@ -1037,7 +1039,8 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
         (node.position.y>=level-.26&&time<62)||
         (node.position.y<=0&&time>70)
       ))
-      const simplified=lean&&distant&&!!preview
+      const frontVisible=time>=21.1&&time<33.5&&(elevations.has(node)||doors.includes(node))
+      const simplified=lean&&distant&&!!preview&&!frontVisible
       node.visible=a>.001&&!simplified
       node.scale.y=Math.max(a,.001)
       if(preview){
@@ -1059,7 +1062,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     fog.far=fog.near+65
     const outside=Math.max(ease(.38,.45,p)*(1-ease(27,31,time)),ease(95,98,time))
     sun.color.set(0xffe2bc).lerp(new T.Color(0xffd3a3),outside)
-    sun.intensity=4.7-1.27*outside
+    sun.intensity=4.7-1.82*outside
     light.intensity=1.14-.45*outside
     fog.near-=outside*8
     fog.far-=outside*12

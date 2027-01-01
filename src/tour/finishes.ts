@@ -198,7 +198,12 @@ export function surroundings(scene:T.Scene,refresh:()=>void,gpu:boolean){
           material=paint
         }
         if(material.name==='sofa_02'){
-          material.color.setRGB(2.55,2.05,1.72)
+          // Keep the scan's stitched normal detail but use a pale woven cover.
+          material.map=woven()
+          material.map.repeat.set(7,7)
+          maps.add(material.map)
+          material.color.set(0xd7c6ae)
+          material.metalness=0
           material.roughness=.91
         }
         if(material.name==='ceramic_vase_01'){
@@ -384,11 +389,11 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
   })
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),material)
   screen.add(quad)
-  // Cache the finished, tone-mapped frame and restore its depth so the
-  // animated water stays behind coping, planting and balcony rails.
-  let still:T.FramebufferTexture|undefined
+  // Cache graded linear colour directly. Copying the browser's multisampled
+  // canvas can produce a black frame on some WebGL drivers.
+  const still=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
   const restore=new T.ShaderMaterial({
-    depthFunc:T.AlwaysDepth,toneMapped:false,
+    depthFunc:T.AlwaysDepth,
     uniforms:{colour:{value:null},depthMap:{value:null}},
     vertexShader:material.vertexShader,
     fragmentShader:`
@@ -396,6 +401,8 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       varying vec2 vUv;
       void main(){
         gl_FragColor=texture2D(colour,vUv);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         gl_FragDepth=texture2D(depthMap,vUv).r;
       }`
   })
@@ -486,20 +493,18 @@ export function daylight(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Perspec
       material.uniforms.strength.value=strength
       renderer.setRenderTarget(buffer)
       renderer.render(scene,camera)
-      renderer.setRenderTarget(null)
-      renderer.render(screen,lens)
       if(cachePool){
-        if(!still||still.image.width!==size.x||still.image.height!==size.y){
-          still?.dispose()
-          still=new T.FramebufferTexture(size.x,size.y)
-        }
-        renderer.copyFramebufferToTexture(still)
-        restore.uniforms.colour.value=still
+        still.setSize(size.x,size.y)
+        renderer.setRenderTarget(still)
+        renderer.render(screen,lens)
+        restore.uniforms.colour.value=still.texture
         restore.uniforms.depthMap.value=buffer.depthTexture
         cached=true
       }
+      renderer.setRenderTarget(null)
+      renderer.render(cachePool?background:screen,lens)
     },
-    dispose(){pipeline?.composer.dispose();still?.dispose();restore.dispose();buffer.dispose();quad.geometry.dispose();material.dispose()}
+    dispose(){pipeline?.composer.dispose();still.dispose();restore.dispose();buffer.dispose();quad.geometry.dispose();material.dispose()}
   }
 }
 

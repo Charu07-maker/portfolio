@@ -23,6 +23,9 @@ export function walkLighting(scene:T.Scene,illuminate:(material:T.MeshLambertMat
         emissive:source.emissive,emissiveIntensity:source.emissiveIntensity,
         emissiveMap:source.emissiveMap,map:source.map??white
       })
+      // A glTF metalness factor of one often just multiplies a packed map.
+      // Treat mapped finishes as mostly dielectric without that sampler.
+      mat.userData.walkFinish=new T.Vector3(source.roughness,source.metalnessMap?source.metalness*.15:source.metalness,source.userData.glazing?1:0)
       illuminate(mat)
       materials.set(source,mat)
     }
