@@ -30,7 +30,7 @@ export function roomLight(refresh:()=>void){
     }
     worker.postMessage(boxes)
   }
-  function illuminate(material:T.MeshStandardMaterial){
+  function illuminate(material:T.MeshStandardMaterial|T.MeshLambertMaterial){
     const previous=material.onBeforeCompile
     material.onBeforeCompile=(shader,renderer)=>{
       previous.call(material,shader,renderer)

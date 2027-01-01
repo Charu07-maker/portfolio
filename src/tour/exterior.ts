@@ -1,4 +1,4 @@
-import { drawingSurface } from './platform'
+import { drawingSurface, drawingContext } from './platform'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -152,6 +152,7 @@ function plants(g:T.Group,shadow:Contact){
   const plants=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.79}))
   plants.userData.indicesPerBlade=24
   plants.receiveShadow=true;g.add(plants)
+  return plants
 }
 
 function pool(g:T.Group,m:Finishes){
@@ -186,8 +187,9 @@ function pool(g:T.Group,m:Finishes){
   })
   water.rotation.x=-Math.PI/2;water.position.set(x,.123,z)
   const shader=water.material
+  shader.uniforms.travelling={value:false}
   shader.uniforms.size.value=14
-  shader.fragmentShader=shader.fragmentShader.replace('float rf0 = 0.02;', 'float rf0 = 0.085;')
+  shader.fragmentShader='uniform bool travelling;\n'+shader.fragmentShader.replace('float rf0 = 0.02;', 'float rf0 = 0.085;')
     .replace('vec3 outgoingLight = albedo;',`
       vec2 coord=worldPosition.xz-vec2(-4.86,11.36);
       vec2 tile=coord+surfaceNormal.xz*.22;
@@ -202,7 +204,8 @@ function pool(g:T.Group,m:Finishes){
       bed*=1.-.20*lines+.34*sunFleck+.21*pow(max(0.,caustic*.5),5.);
       bed*=mix(.72,1.,getShadowMask());
       bed=mix(bed,vec3(.013,.18,.21),.23*depth);
-      vec3 outgoingLight=mix(bed,reflectionSample+specularLight,reflectance);
+      vec3 reflected=travelling?vec3(.34,.49,.59)+surfaceNormal.x*.08:reflectionSample;
+      vec3 outgoingLight=mix(bed,reflected+specularLight,reflectance);
     `)
   g.add(water)
   return {water,dispose(){normal.dispose();shader.uniforms.mirrorSampler.value.renderTarget?.dispose()}}
@@ -233,7 +236,7 @@ function backdrop(g:T.Group){
   for(const layer of [0,1]){
     const canvas=drawingSurface()
     canvas.width=4096;canvas.height=384
-    const ctx=canvas.getContext('2d')!
+    const ctx=drawingContext(canvas)
     ctx.fillStyle=layer?'#47543b':'#736d58';ctx.fillRect(0,249,4096,135)
     for(let k=0;k<370;k++){
       const x=random()*4096,r=23+random()*51,y=194+48*Math.cos(x*.009)+24*Math.sin(x*.039)-random()*56
@@ -253,7 +256,8 @@ function backdrop(g:T.Group){
 }
 
 export function exterior(g:T.Group,m:Finishes,shadow:Contact,gpu=true){
-  backdrop(g);plants(g,shadow)
+  backdrop(g)
+  const grass=plants(g,shadow)
   const surface=pool(g,m)
   sedan(g,5.44,12.66)
   const paver=m.stone.clone()
@@ -296,16 +300,29 @@ export function exterior(g:T.Group,m:Finishes,shadow:Contact,gpu=true){
   // Keep the planar reflection when only the small waves are changing.
   if(gpu)batchBoxes(g)
   const water=surface.water,reflect=water.onBeforeRender
-  let dirty=true,fast=false,lastReflection=-Infinity
+  // A plain mesh shares the animated shader but never invokes Water's
+  // reflection camera. The full scene already captured that view.
+  const ripples=new T.Scene()
+  const overlay=new T.Mesh(water.geometry,water.material)
+  overlay.matrixAutoUpdate=false
+  ripples.add(overlay)
+  let dirty=true,fast=false
   water.onBeforeRender=function(...args){
-    const now=performance.now()
-    if(!dirty||(fast&&now-lastReflection<50))return
-    lastReflection=now
+    if(!dirty||fast)return
     dirty=false;reflect.apply(this,args)
   }
   return {
+    ripples,
+    syncPool(camera:T.Camera){
+      overlay.matrix.copy(water.matrixWorld)
+      overlay.matrixWorldNeedsUpdate=true
+      const clip=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      return new T.Frustum().setFromProjectionMatrix(clip).intersectsBox(new T.Box3().setFromObject(water))
+    },
     update(time:number,changed:boolean,moving=false){
       fast=moving
+      grass.visible=!moving
+      water.material.uniforms.travelling.value=moving
       dirty ||=changed
       water.material.uniforms.time.value=time*.00054
     },

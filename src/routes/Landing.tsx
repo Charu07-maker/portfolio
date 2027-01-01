@@ -7,22 +7,24 @@ import '@fontsource-variable/archivo/standard.css'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/latin-400-italic.css'
 import '../tour/tour.css'
+import { DesignComparison, PlotSize, Questions } from './StudioSections'
+import './studioSections.css'
 
-const navigation = ['Tour', 'Interiors', 'Studio', 'Process', 'Features']
+const navigation = ['Tour', 'Interiors', 'Studio', 'Designs', 'Process', 'Features', 'Plot']
 const chapters = [
-  { place: 'Floor plans', at: 0 / 100 },
-  { place: 'Ground floor', at: 10 / 100, note: 'Walls rise along the lines of the plan.' },
-  { place: 'Upper floor', at: 17 / 100, note: 'Two suites share an upstairs lounge.' },
-  { place: 'Exterior', at: 23.5 / 100, note: 'A full-width balcony shades the entrance.' },
-  { place: 'Entrance', at: 32 / 100, note: 'Sliding doors open straight into the living room.' },
-  { place: 'Guest bedroom', at: 37 / 100, note: 'Guests have a bedroom and bath on the ground floor.' },
-  { place: 'Living room', at: 42 / 100, note: 'From the sofa, you can see into the kitchen.' },
-  { place: 'Kitchen', at: 45 / 100, note: 'The island seats three for breakfast.' },
-  { place: 'Study', at: 52 / 100, note: 'The study sits across the house from the guest room.' },
-  { place: 'Spiral staircase', at: 66 / 100, note: 'Twenty walnut steps climb 3.4 metres in one turn.' },
-  { place: 'Suite 01', at: 83.6 / 100, note: 'Built-in wardrobes line the bedroom wall.' },
-  { place: 'Suite 02', at: 93 / 100, note: 'The lounge separates the two bedrooms for privacy.' },
-  { place: 'Balcony · Garden view', at: 100 / 100, note: 'Next, try your own bathroom finishes.' },
+  { place: 'Floor plans', at: 0 / 100, caption: 'Two floor plans, one two-storey villa.' },
+  { place: 'Ground floor', at: 10 / 100, caption: 'The first walls trace the rooms on the drawing.' },
+  { place: 'Upper floor', at: 17 / 100, caption: 'A second floor takes shape above the living spaces.' },
+  { place: 'Exterior', at: 23.5 / 100, caption: 'The garden path leads from the pool to the front door.' },
+  { place: 'Entrance', at: 32 / 100, caption: 'The glass doors slide open. Step inside.' },
+  { place: 'Guest bedroom', at: 37 / 100, caption: 'A ground-floor bedroom keeps guests close to the garden.' },
+  { place: 'Living room', at: 42 / 100, caption: 'The seating leaves a clear path to the kitchen.' },
+  { place: 'Kitchen', at: 45 / 100, caption: 'The island separates the cooking area from the living room.' },
+  { place: 'Study', at: 52 / 100, caption: 'A desk by the window gives you a quiet place to work.' },
+  { place: 'Spiral staircase', at: 66 / 100, caption: 'Follow the curve of the stairs to the upper floor.' },
+  { place: 'Suite 01', at: 83.6 / 100, caption: 'The first suite pairs a spacious bedroom with a private bath.' },
+  { place: 'Suite 02', at: 93 / 100, caption: 'Across the landing, a second bedroom looks out over the garden.' },
+  { place: 'Balcony · Garden view', at: 100 / 100, caption: 'Look over the pool, then try your own bathroom finishes.' },
 ]
 const process = [
   ['Set the brief', 'Enter your plot dimensions or upload an image of your plan. Choose the rooms, floors and outdoor spaces you need.', '/tour/model.webp', 'Scale model of a courtyard bungalow'],
@@ -81,6 +83,7 @@ export function Landing() {
   const [active, setActive] = useState(0)
   const [tourReady,setTourReady]=useState(false)
   const [chapter, setChapter] = useState(0)
+  const [step,setStep] = useState(0)
   const [expanded, setExpanded] = useState(-1)
 
   useLayoutEffect(() => {
@@ -90,14 +93,12 @@ export function Landing() {
     const stage = get('.fs-stage')
     const house = startTour(get('.fs-desk'),()=>setTourReady(true))
     const hero = get('.fs-hero')
-    const track = get('.fs-track')
-    const processSection = get('#process')
     const sections = navigation.map(name => get('#' + name.toLowerCase()))
     const motion = matchMedia('(prefers-reduced-motion: reduce)')
-    let w = 0, h = 0, span = 0, travel = 0, galleryTop = 0, distance = 0
+    let w = 0, h = 0, span = 0
     let positions: number[] = []
     let frame = 0, last = 0, current = 0, speed = 0
-    let previous = -1, index = -1, gallery = 0, section = 0
+    let previous = -1, index = -1, section = 0
     function render(time: number) {
       frame = 0
       if(document.hidden)return
@@ -111,7 +112,7 @@ export function Landing() {
       speed = motion.matches ? 0 : nextPosition.speed
       if (current !== target) frame = requestAnimationFrame(render)
       const t = motion.matches ? 0 : current
-      if (previous !== t) {
+      if (previous !== t && scrollY < span + h) {
         house.render(t,w,h)
         previous = t
         const next = chapters.reduce((best,stop,i) =>
@@ -122,13 +123,6 @@ export function Landing() {
         }
         hero.style.opacity = String(1-ease(.003,.036,t))
         hero.style.visibility = t < .036 ? 'visible' : 'hidden'
-      }
-      const progress = clamp((scrollY - galleryTop) / distance)
-      if (gallery !== progress) {
-        gallery += (progress - gallery) * (1 - Math.exp(-dt / 85))
-        if (Math.abs(progress - gallery) < .00006 || motion.matches) gallery = progress
-        else if (!frame) frame = requestAnimationFrame(render)
-        track.style.transform = 'translate3d(' + (-travel * gallery) + 'px,0,0)'
       }
       const nextSection = positions.reduce((s, top, i) => scrollY >= top - h * .4 ? i : s, 0)
       if (nextSection !== section) {
@@ -146,17 +140,15 @@ export function Landing() {
       w = stage.offsetWidth
       h = stage.offsetHeight
       span = Math.max(1, tour.offsetHeight - h)
-      galleryTop = processSection.offsetTop
-      distance = Math.max(1, processSection.offsetHeight - h)
-      travel = Math.max(0, track.scrollWidth - w)
-      gallery = clamp((scrollY - galleryTop) / distance)
-      track.style.transform = 'translate3d(' + (-travel * gallery) + 'px,0,0)'
       positions = sections.map(s => s.offsetTop)
       previous = -1
       speed = 0
       current = clamp(scrollY / span)
       update()
     }
+    // The homepage mounts asynchronously, after the browser's fragment lookup.
+    const destination=document.getElementById(location.hash.slice(1))
+    if(destination && el.contains(destination))destination.scrollIntoView({behavior:'instant'})
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(el)
@@ -185,32 +177,33 @@ export function Landing() {
   }
 
   return <div className="fs" ref={root} onKeyDown={e => {if (e.key === 'Escape') setMenu(false)}}>
+    <a className="studio-skip" href="#studio">Skip to the studio</a>
     <header className={'fs-header' + (active ? ' scrolled' : '') + (menu ? ' open' : '')}>
       <a href="#tour" onClick={() => setMenu(false)} className="fs-brand">
         <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="M2 33V12L18 3l16 9v21M9 33V16l12-6.5 6 3.5M9 22l12-6.5V33M27 19v14"/>
         </svg>Formstead
       </a>
-      <nav aria-label="Portfolio">{navigation.map((name, i) => <a key={name} href={'#' + name.toLowerCase()} aria-current={i === active ? 'location' : undefined} onClick={() => setMenu(false)}>{name}</a>)}</nav>
+      <nav aria-label="Portfolio">{navigation.map((name, i) => <a key={name} href={'#' + name.toLowerCase()} aria-current={i === active ? 'location' : undefined} onClick={() => setMenu(false)}>{name==='Plot'?'Calculator':name}</a>)}</nav>
       <ProjectLink/>
       <button className="fs-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu}>{menu ? <X/> : <Menu/>}</button>
     </header>
     <main>
       <section id="tour" aria-label="Two-storey house walkthrough">
         <div className="fs-stage">
-          <div className="fs-desk" role="img" aria-label="Two floor plans become a house. Enter through sliding doors and climb the spiral staircase." />
+          <div className="fs-desk" role="img" aria-label={tourReady ? chapters[chapter].caption : chapters[0].caption} />
           <div className="fs-vignette" />
           <div className="fs-caption fs-hero">
             <h1><Wordmark/></h1>
             <div className="fs-bottom">
-              <p>Plan your <em>villa or bungalow</em> in 3D.</p>
+              <p>Two floor plans. <em>One villa.</em></p>
               <button className="fs-next" onClick={() => jump(1)}>Scroll to build <span><ArrowDown size={21} strokeWidth={1.5}/></span></button>
             </div>
           </div>
           {chapter > 0 && !tourReady && <div className="fs-location" role="status">Preparing walkthrough…</div>}
           {chapter > 0 && tourReady && <div className="fs-location" key={chapter}>
             <span>{String(chapter+1).padStart(2,'0')}</span> {chapters[chapter].place}
-            <p>{chapters[chapter].note}</p>
+            <p>{chapters[chapter].caption}</p>
           </div>}
           <div className="fs-stops" aria-label="Tour stops">
             {chapters.map(({place},i) => <button key={place} aria-label={'Go to ' + place} aria-current={i===chapter?'step':undefined} onClick={() => jump(i)}><span/></button>)}
@@ -220,19 +213,27 @@ export function Landing() {
       <InteriorStory/>
       <section id="studio">
         <div className="fs-label">Formstead AI design studio</div>
-        <h2>How much home fits on <em>your plot?</em> Compare four floor plans, walk through each in 3D and see how your choice of finishes affects the estimate.</h2>
-        <a className="fs-link" href="/workspace/existing?input=drawing">Upload a floor plan image <ArrowUpRight size={18}/></a>
+        <h2>Design a villa around <em>your plot</em> and the way you live.</h2>
+        <div className="studio-paths">
+          <a href="/workspace"><span>01 / New project</span><strong>Start with a plot <ArrowUpRight/></strong><p>Set the site dimensions, choose rooms and compare layouts.</p></a>
+          <a href="/workspace/existing?input=drawing"><span>02 / Existing home</span><strong>Bring your plan <ArrowUpRight/></strong><p>Import a drawing, check its scale and explore changes.</p></a>
+        </div>
       </section>
-      <section id="process" aria-label="Design process">
-        <div className="fs-gallery">
-          <div className="fs-track">
-            <h2>From plot<br/>to <em>home.</em></h2>
-            {process.map(([title,text,url,alt],i) => <article key={title}>
-              <img src={url} alt={alt} loading="lazy"/>
-              <div><span>0{i+1}</span><h3>{title}</h3><p>{text}</p></div>
-            </article>)}
+      <DesignComparison/>
+      <section id="process" className="studio-section">
+        <div className="studio-intro">
+          <div className="fs-label">The process</div>
+          <h2>From plot<br/>to <em>home.</em></h2>
+          <div className="studio-steps" role="group" aria-label="Project stages">
+            {process.map(([title],i)=><button key={title} aria-pressed={i===step} onClick={()=>setStep(i)}>
+              <small>0{i+1}</small>{title}<ArrowUpRight/>
+            </button>)}
           </div>
         </div>
+        <figure aria-live="polite">
+          <img key={step} className={'studio-photo'+(step===1?' drawing':'')} src={process[step][2]} alt={process[step][3]} loading="lazy" decoding="async"/>
+          <figcaption><strong>{process[step][0]}</strong><p>{process[step][1]}</p></figcaption>
+        </figure>
       </section>
       <section id="features">
         <div className="fs-label">Studio features</div>
@@ -244,12 +245,15 @@ export function Landing() {
         </div>)}
       </section>
       <ProjectStudy/>
+      <PlotSize/>
+      <Questions/>
       <section className="fs-call">
         <img src="/tour/exterior.webp" alt="Garden approach to the bungalow at dusk" loading="lazy"/>
         <div><h2>Plan your<br/><em>own home.</em></h2><ProjectLink/></div>
       </section>
     </main>
     <footer>
+      <div className="studio-links"><a href="#designs">Compare designs</a><a href="#plot">Plot calculator</a><a href="#questions">FAQs</a><a href="/workspace/existing">Existing plans</a><a href="/modern-house-designs/CREDITS.md">Image credits</a></div>
       <div><p>Formstead provides concept designs and feasibility estimates. Have a licensed architect and engineers review your plans before permitting or construction.</p>
         <a className="fs-link" href="#tour">Back to top <ArrowUp size={17}/></a>
       </div>

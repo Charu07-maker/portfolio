@@ -145,7 +145,7 @@ export function furnish(parent:T.Group,illuminate:(m:T.MeshStandardMaterial)=>vo
   const bulb=add(new T.SphereGeometry(.051,24,16),led,x,1.48,z)
   bulb.castShadow=false
   const practical=new T.PointLight(0xffbe80,2.1,2.55,2)
-  practical.position.set(x,1.51,z);parent.add(practical)
+  practical.position.set(x,1.51,z)
   // Shallow glazed dish on the free side of the coffee table.
   const profile=[[0,0],[.057,0],[.065,.009],[.125,.046],[.13,.062],[.125,.066],[.109,.049],[.055,.022],[0,.02]]
   add(new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),56),clay,-1.435,.453,1.56)
@@ -173,5 +173,5 @@ export function furnish(parent:T.Group,illuminate:(m:T.MeshStandardMaterial)=>vo
   }
   panel.computeVertexNormals()
   add(panel,sheer,-2.14,1.532,4.739).castShadow=false
-  return [lamp,bulb]
+  return {emitters:[lamp,bulb],practical}
 }

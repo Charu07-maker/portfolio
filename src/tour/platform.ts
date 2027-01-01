@@ -5,3 +5,9 @@ export function drawingSurface(){
     : document.createElement('canvas')
 }
 export type View={progress:number,width:number,height:number,ratio:number,reduced:boolean,visible:boolean,moving:boolean}
+
+export function drawingContext(surface:HTMLCanvasElement|OffscreenCanvas){
+  const context=surface.getContext('2d')
+  if(!context||!('fillRect' in context))throw new Error('Canvas 2D is unavailable')
+  return context
+}

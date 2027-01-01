@@ -1,4 +1,4 @@
-import { drawingSurface } from './platform'
+import { drawingSurface, drawingContext } from './platform'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { palette } from './living'
@@ -21,7 +21,7 @@ export function interiors(m:ReturnType<typeof palette>, illuminate:(m:T.MeshStan
   // A dark drafting screen with a dimensioned elevation.
   const drawing=drawingSurface()
   drawing.width=768;drawing.height=416
-  const ctx=drawing.getContext('2d')!
+  const ctx=drawingContext(drawing)
   ctx.fillStyle='#1c272d';ctx.fillRect(0,0,768,416)
   ctx.strokeStyle='#34424a'
   for(let i=0;i<768;i+=24){

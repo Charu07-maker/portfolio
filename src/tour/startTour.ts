@@ -103,7 +103,7 @@ export function startTour(layer:HTMLElement,onReady:()=>void){
       if(moving)settle=window.setTimeout(()=>{
         view.moving=false
         draw()
-      },220)
+      },progress>=.19&&progress<.28?650:progress>=.28?420:220)
       if(!started)boot()
       else draw()
     },

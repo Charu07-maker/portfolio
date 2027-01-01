@@ -1,6 +1,7 @@
 import { softwareView } from './softwareView'
 import {batchTrim} from './batchTrim'
-import { drawingSurface } from './platform'
+import {roomMotion,walkLighting} from './roomMotion'
+import { drawingSurface, drawingContext } from './platform'
 import { exterior, facade } from './exterior'
 import { studio } from './studio'
 import { interiors } from './interiors'
@@ -26,12 +27,12 @@ function wing(upper:number,side:number){
 type Mark=[number,number,number,number,'wall'|'detail'|'glass']
 type Surface='counter'|'upholstery'|'lawn'|'water'|'bronze'|'tile'|'rug'|'matte'|'glass'|'lamp'|'wood'|'stone'|'leaf'|'round'|'soft'
 type Batch={matrix:T.Matrix4,color:number}
-type Phase={node:T.Group,from:number,to:number,batches:Map<Surface,Batch[]>}
+type Phase={node:T.Group,from:number,to:number,batches:Map<Surface,Batch[]>,detailFrom:number,detailUntil:number}
 
 function texture(w:number,h:number,draw:(c:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D)=>void){
   const page=drawingSurface()
   page.width=w;page.height=h
-  draw(page.getContext('2d')!)
+  draw(drawingContext(page))
   const map=new T.CanvasTexture(page)
   map.colorSpace=T.SRGBColorSpace
   map.anisotropy=4
@@ -128,18 +129,24 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     renderer.shadowMap.autoUpdate=false
   }
   const lighting=renderer?daylight(renderer,scene,camera):softwareView(canvas,scene,camera,view)
+  let slowWalk=false,lightWalk=false
   let pending=0
   const refresh=()=>{
     clearTimeout(pending)
     pending=self.setTimeout(()=>{
       pending=0
-      if(renderer)renderer.shadowMap.needsUpdate=true
-      outdoors.update(performance.now(),true,view().moving)
+      if(renderer)renderer.shadowMap.needsUpdate=!lightWalk
+      outdoors.update(performance.now(),true,view().moving||lightWalk)
       bounce.update(ease(.31,.45,last))
-      if(width&&!view().moving&&view().visible&&last>.04)lighting.draw(ease(.35,.46,last))
+      if(warmed&&last<.53)prepareMaps()
+      if(width&&!view().moving&&view().visible&&last>.04){
+        if(lightWalk&&renderer)travelLight.draw(renderer,camera)
+        else lighting.draw(ease(.35,.46,last),false,!!waves)
+      }
     },110)
   }
   const bounce=roomLight(refresh)
+  const travelLight=walkLighting(scene,bounce.illuminate)
   const finishes=palette(bounce.illuminate,refresh,!!renderer)
   const assets=surroundings(scene,refresh,!!renderer)
   const contact=contactShadows()
@@ -262,10 +269,22 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     bronze:cube,lawn:cube,tile:cube,water:cube,rug:cube,upholstery:cushionShape(),
     leaf:new T.SphereGeometry(.5,9,6),round:new T.CylinderGeometry(.5,.5,1,32),soft:ball}
   const phases:Phase[]=[]
-  function phase(y:number,from:number,to:number):Phase{
+  const construction=new Map<T.Group,T.Group>()
+  function constructionGroup(node:T.Group){
+    let preview=construction.get(node)
+    if(!preview){
+      preview=new T.Group()
+      preview.position.copy(node.position)
+      preview.visible=false
+      construction.set(node,preview)
+      scene.add(preview)
+    }
+    return preview
+  }
+  function phase(y:number,from:number,to:number,detailFrom=27,detailUntil=100):Phase{
     const node=new T.Group()
     node.position.y=y;scene.add(node)
-    const entry={node,from,to,batches:new Map<Surface,Batch[]>()}
+    const entry={node,from,to,detailFrom,detailUntil,batches:new Map<Surface,Batch[]>()}
     phases.push(entry);return entry
   }
   const marks:Mark[][]=[[],[]]
@@ -313,6 +332,33 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
         [0x3e6338,0x657d43,0x294e3e][i%3],'leaf',a,-.3-r)
     }
   }
+  // Preserve each pot's footprint without drawing the scanned leaves in motion.
+  const pots:{scan:T.Group,standIn:T.Group}[]=[]
+  function potted(locations:[number,number,number,number,number,number,number][]){
+    const scan=new T.Group(),standIn=new T.Group()
+    group.node.add(scan,standIn)
+    pots.push({scan,standIn})
+    const leaves=new T.InstancedMesh(new T.SphereGeometry(1,6,4),new T.MeshLambertMaterial(),locations.length*16)
+    const pot=new T.InstancedMesh(new T.CylinderGeometry(.5,.38,1,12),new T.MeshLambertMaterial({color:0xb99174}),locations.length)
+    const obj=new T.Object3D()
+    locations.forEach(([x,y,z,w,h,d,angle],i)=>{
+      pot.setMatrixAt(i,new T.Matrix4().makeScale(w*.58,h*.32,d*.58).setPosition(x,y+h*.16,z))
+      for(let j=0;j<16;j++){
+        const a=angle+j*2.4,r=.29-j*.014
+        obj.position.set(x+w*r*Math.sin(a),y+h*(.42+j*.021),z+d*r*Math.cos(a))
+        obj.rotation.set(.98-j*.055,a,0,'YXZ')
+        obj.scale.set(w*.082,h*.24,d*.045)
+        obj.updateMatrix()
+        leaves.setMatrixAt(i*16+j,obj.matrix)
+        leaves.setColorAt(i*16+j,new T.Color([0x395338,0x637a45,0x354b32][j%3]))
+      }
+    })
+    standIn.add(pot,leaves)
+    void assets.place(scan,'/tour/materials/potted_plant_02/model.gltf',locations,()=>{
+      standIn.visible=view().moving
+      scan.visible=!standIn.visible
+    })
+  }
   function bed(x:number){
     const primary=floor===1&&x<0
     const dz=primary?0:-1.42
@@ -334,30 +380,41 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
       box(x+side*.38,.668,head+sign*.58,.66,.35,.26,linen,'upholstery',-side*.1,.055*side)
     }
   }
+  let livingLamp:T.PointLight|undefined
   function lounge(){
-    const emitters=furnish(group.node,bounce.illuminate,finishes)
+    const {emitters,practical}=furnish(group.node,bounce.illuminate,finishes)
+    // A changing light count invalidates every lit shader on the room boundary.
+    livingLamp=practical
+    scene.add(practical)
     decor.lights.push(...emitters)
     outline(-3.24,1.65,.97,3.12)
     contact(group.node,-3.24,1.65,1.83,4.05,.036)
     contact(group.node,-1.6,1.64,1.68,1.68,.036)
     const furniture=group
-    const sofa=phase(0,furniture.from,furniture.to)
+    // The sofa and prints are visible from the doorway. Show them before
+    // the heavier textiles and plants come into close view.
+    const seating=phase(0,furniture.from,furniture.to,28.5)
+    const sofa=phase(0,furniture.from,furniture.to,seating.detailFrom)
+    const rug=new T.Mesh(cube,new T.MeshLambertMaterial({color:0xe9dbc3}))
+    rug.scale.set(3.9,.023,3.45)
+    rug.position.set(-1.7,.020,1.67)
+    constructionGroup(furniture.node).add(rug)
     group=sofa
     box(-3.24,.08,1.65,1.05,.36,3.12,0x85856e,'upholstery')
     box(-3.65,.25,1.65,.22,.65,3.1,0x85856e,'upholstery')
     group=furniture
-    void assets.place(group.node,'/tour/materials/sofa_02/model.gltf',
+    void assets.place(seating.node,'/tour/materials/sofa_02/model.gltf',
       [[-3.28,.033,1.65,3.04,1.02,1.07,Math.PI/2]],()=>sofa.node.removeFromParent())
     for(let j=0;j<3;j++)outline(-3.18,.68+j*.98,.8,.96)
     outline(-1.6,1.64,.78,1.47)
-    group=phase(0,furniture.from,furniture.to)
+    group=phase(0,furniture.from,furniture.to,furniture.detailFrom,furniture.detailUntil)
     const temporaryTable=group.node
     box(-1.6,.036,1.64,.54,.36,.96,walnut,'wood')
     box(-1.6,.396,1.64,.78,.056,1.47,marble,'counter')
     group=furniture
     void assets.place(group.node,'/tour/materials/modern_coffee_table_01/model.gltf',
       [[-1.6,.038,1.64,.78,.414,1.47,0]],()=>temporaryTable.removeFromParent())
-    group=phase(0,furniture.from,furniture.to)
+    group=phase(0,furniture.from,furniture.to,furniture.detailFrom,furniture.detailUntil)
     const temporaryVase=group.node
     box(-1.7,.452,1.35,.15,.29,.15,linen,'round')
     group=furniture
@@ -371,10 +428,9 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     box(-1.5,.453,1.91,.32,.022,.235,walnut,'wood',.18)
     box(-1.5,.478,1.91,.30,.025,.215,linen,'matte',.18)
     box(-1.5,.505,1.91,.272,.024,.21,moss,'matte',-.12)
-    void assets.place(group.node,'/tour/materials/potted_plant_02/model.gltf',
-      [[-3.48,.012,-.78,.86,1.37,.85,1.2],[-3.27,.96,-4.49,.43,.51,.4,-.5]])
+    potted([[-3.48,.012,-.78,.86,1.37,.85,1.2],[-3.27,.96,-4.49,.43,.51,.4,-.5]])
     for(let i=0;i<3;i++){
-      print(group.node,i,-3.932,1.837,.52+i*1.06,.65,.90,Math.PI/2)
+      print(seating.node,i,-3.932,1.837,.52+i*1.06,.65,.90,Math.PI/2)
     }
 
   }
@@ -391,6 +447,13 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     }
     outline(-.85,-4.53,5.4,.68)
     decor.attach(group.node).kitchen()
+    // Retain the cabinet silhouettes behind the island during the approach.
+    for(const [y,h,color] of [[.45,.9,oak],[2.295,1.23,walnut]]){
+      const cupboard=new T.Mesh(cube,new T.MeshLambertMaterial({color}))
+      cupboard.scale.set(5.4,h,y<1?.68:.39)
+      cupboard.position.set(-.85,y,y<1?-4.53:-4.69)
+      constructionGroup(group.node).add(cupboard)
+    }
     bounce.boxes.push([-.85,0,-4.53,5.4,.9,.68,oak],[-.85,1.68,-4.69,5.4,1.23,.39,walnut])
     box(-.85,.89,-4.51,5.45,.065,.74,0xffffff,'counter')
     box(-.85,.95,-4.87,5.45,.74,.07,0xffffff,'counter')
@@ -418,7 +481,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   const doors:T.Group[]=[]
   for(floor=0;floor<2;floor++){
     const y=floor*level,t=floor?.225:.045
-    group=phase(y-(floor?.26:.46),t,t+.045)
+    group=phase(y-(floor?.26:.46),t,t+.045,25.5)
     const depth=floor?.26:.46
     // Leave a clear opening over the full run of stairs.
     function slab(x:number,z:number,w:number,d:number){
@@ -452,7 +515,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
       solid(rim,0,depth+.009,0xdcb18a,group.node)
       box(0,0,5.99,14.9,.26,1.8,marble,'stone')
     }
-    group=phase(y,t+.028,t+.114)
+    group=phase(y,t+.028,t+.114,33.5)
     for(const side of [-1,1]){
       // A real opening in the side elevation with a sill and curtain track.
       wall(side*7,-1.98,.2,6.24)
@@ -493,12 +556,20 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     }
     box(0,3.11,6.09,14.89,.055,.065,walnut,'wood')
     const fins=decor.attach(group.node)
-    for(let j=0;j<11;j++)fins.slab(3.39+j*.17,clear/2,5.2,.075,clear,.24,finishes.walnut)
+    const screen=new T.InstancedMesh(cube,new T.MeshLambertMaterial({color:walnut}),11)
+    for(let j=0;j<11;j++){
+      const x=3.39+j*.17
+      fins.slab(x,clear/2,5.2,.075,clear,.24,finishes.walnut)
+      screen.setMatrixAt(j,new T.Matrix4().makeScale(.075,clear,.24).setPosition(x,clear/2,5.2))
+    }
+    constructionGroup(group.node).add(screen)
     for(let j=0;j<14;j++)box(-6.5+j,3.06,5.55,.11,.06,.11,0xffdea6,'lamp')
     for(let j=0;j<20;j++)box(-7.22+j*.76,3.075,5.49,.755,.064,1.16,oak,'wood')
     for(let j=0;j<4;j++)for(const x of [-5.5,-2,1,5.5])
       box(x,3.105,-3.75+j*2.5,.18,.035,.18,0xffeaca,'round')
-    group=phase(y,t+.065,t+.14)
+    // Keep the same construction timings. The last two arguments scope
+    // furnishing detail to the portion of the route that can see this room.
+    group=floor?phase(y,t+.065,t+.14,67,98):phase(y,t+.065,t+.14,39,57)
     if(!floor){lounge();kitchen()}
     else{
       outline(-1.94,2.61,.9,2.8)
@@ -530,6 +601,9 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
         if(i%2===0)box(pt.x,.01,pt.z,.029,1.015,.029,metal,'round')
       }
       rail(guard,group.node)
+      constructionGroup(group.node).add(new T.Mesh(
+        new T.TubeGeometry(new T.CatmullRomCurve3(guard),40,.038,5,false),
+        new T.MeshLambertMaterial({color:walnut})))
       const landing=decor.attach(group.node)
       for(let j=0;j<guard.length;j+=2){
         const p=guard[j]
@@ -554,6 +628,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
       }
     }
     if(floor){
+      group=phase(y,t+.065,t+.14,77.5,87)
       bed(-5.27)
       outline(-3.15,2.7,.64,2.72)
       for(let i=0;i<4;i++){
@@ -561,14 +636,20 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
         box(-3.484,.92,1.68+i*.68,.04,.45,.026,brass)
       }
       plant(-6.44,-.93,1.3)
-    }else bed(-5.55)
-    if(floor)bed(5.55)
+    }else{
+      group=phase(y,t+.065,t+.14,32.9,40.6)
+      bed(-5.55)
+    }
+    if(floor){
+      group=phase(y,t+.065,t+.14,88,97)
+      bed(5.55)
+    }
     else{
+      group=phase(y,t+.065,t+.14,47,55)
       outline(5.48,.85,2.18,.76)
       decor.attach(group.node).study()
       for(const x of [4.54,6.42])box(x,0,.85,.065,.74,.72,metal)
-      void assets.place(group.node,'/tour/materials/potted_plant_02/model.gltf',
-        [[6.38,.008,2.7,.76,1.24,.78,1.9]])
+      potted([[6.38,.008,2.7,.76,1.24,.78,1.9]])
       contact(group.node,6.38,2.7,.61,.61)
       // Keep the downstream seeded objects in the same positions as the old 24 leaves.
       for(let j=0;j<48;j++)random()
@@ -576,6 +657,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
       contact(group.node,5.42,1.92,1.36,1.36)
       void assets.place(group.node,'/interior-assets/armchair/model.glb',[[5.42,.013,1.92,.72,.94,.78,Math.PI-.22]])
     }
+    group=phase(y,t+.065,t+.14,Infinity)
     for(const x of [-5.55,5.55]){
       if(!floor&&x>0){
         outline(5.52,-4.34,2.46,.88)
@@ -603,6 +685,10 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     }
   }
   function solid(shape:T.Shape,y:number,h:number,color:number,parent:T.Group){
+    const simple=new T.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false,curveSegments:6})
+    const tread=new T.Mesh(simple.rotateX(-Math.PI/2),new T.MeshLambertMaterial({color}))
+    tread.position.set(stairX,y,stairZ)
+    constructionGroup(parent).add(tread)
     const step=h===.085
     const geometry=new T.ExtrudeGeometry(shape,{depth:step?h-.008:h,bevelEnabled:step,
       bevelSize:.003,bevelThickness:.004,bevelSegments:3,curveSegments:64})
@@ -619,7 +705,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     mesh.castShadow=true
     parent.add(mesh)
   }
-  group=phase(0,.12,.22)
+  group=phase(0,.12,.22,Infinity)
   box(stairX,0,stairZ,.21,level+1.06,.21,metal,'round')
   const handrail:T.Vector3[]=[]
   for(let i=0;i<=count*4;i++){
@@ -627,6 +713,9 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     handrail.push(spiral(u,outer-.045,level*u+1.02))
   }
   rail(handrail,group.node)
+  constructionGroup(group.node).add(new T.Mesh(
+    new T.TubeGeometry(new T.CatmullRomCurve3(handrail),64,.038,5,false),
+    new T.MeshLambertMaterial({color:walnut})))
   for(let i=0;i<count;i++){
     const u=i/count,top=level*(i+1)/count
     const a=Math.PI-turn*u,b=a-turn/count
@@ -677,7 +766,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   group=garden
   box(0,-.14,0,130,.14,130,0xe5e8d4,'lawn')
   group=phase(-.48,.399,.48)
-  assets.landscape(group.node)
+  const landscape=assets.landscape(group.node)
   const outdoors=exterior(group.node,finishes,contact,!!renderer)
   // The pool terrace and approach garden are visible from the balcony.
   for(const side of [-1,1]){
@@ -720,7 +809,36 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   box(2.84,.11,11,.99,.2,2.42,walnut,'wood')
   box(2.84,.31,11,.91,.12,2.35,linen)
   box(2.84,.43,10.17,.82,.19,.47,moss,'soft')
+  // At drafting-table distance, combine solid finishes into one instanced
+  // draw per phase. Keep the original transforms, colours and build timing.
+  const modelFinish=new T.MeshLambertMaterial()
+  const glazing=new T.MeshBasicMaterial({transparent:true,opacity:.19,depthWrite:false})
+  const spindle=new T.CylinderGeometry(.5,.5,1,8)
+  const cushion=new T.SphereGeometry(.5,8,6)
   for(const phase of phases){
+    if(phase.from<garden.from){
+      const preview=constructionGroup(phase.node)
+      const blocks:Batch[]=[],rounds:Batch[]=[],curves:Batch[]=[]
+      for(const [surface,items] of phase.batches){
+        if(surface==='glass')continue
+        const batch=surface==='round'?rounds:surface==='soft'||surface==='leaf'?curves:blocks
+        batch.push(...items)
+      }
+      function instances(items:Batch[],shape:T.BufferGeometry,material:T.Material){
+        if(!items.length)return
+        const mesh=new T.InstancedMesh(shape,material,items.length)
+        items.forEach(({matrix,color},i)=>{
+          mesh.setMatrixAt(i,matrix)
+          mesh.setColorAt(i,new T.Color(color))
+        })
+        mesh.computeBoundingSphere()
+        preview.add(mesh)
+      }
+      instances(blocks,cube,modelFinish)
+      instances(rounds,spindle,modelFinish)
+      instances(curves,cushion,modelFinish)
+      instances(phase.batches.get('glass')??[],cube,glazing)
+    }
     for(const [surface,items] of phase.batches){
       const mesh=new T.InstancedMesh(shapes[surface],materials[surface],items.length)
       items.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new T.Color(color))})
@@ -731,6 +849,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     phase.batches.clear()
     if(renderer)batchTrim(phase.node,decor.lights)
   }
+  const motionDetail=roomMotion([...construction.keys()])
   lighting.select(decor.lights)
   if(renderer)bounce.bake()
   const table=new T.Group();scene.add(table)
@@ -755,13 +874,14 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
   const keys=[
     // progress, eye x/y/z, target x/y/z
     [.43,5.6,5.5,19,0,3.2,0],
-    [.51,0,1.27,13,0,2.35,4],
-    [.57,0,1.17,7,0,1.56,2],
+    [.51,0,1.63,13,0,2.35,4],
+    [.57,0,1.63,7,0,1.63,2],
   ]
   // Time in hundredths of a scroll, X, Z, heading and pitch in degrees.
   // Keep pairs of keys on the same doorway axis through each wall.
   const walk=[
-    [30,0,7,0,4.46],[32,0,5.1,0,-3],[33,0,4.15,-52,-9],
+    [30,0,7,0,0],[32,0,5.1,0,-3],[33,0,4.15,-22,-6],
+    [33.9,-1.45,4.14,-68,-6],
     [34.8,-3.47,4.14,-90,-5],[35.6,-4.61,4.14,-88,-5],
     [37,-5.49,4.24,-5,-12],[38,-5.39,4.12,35,-16],
     [39,-4.53,4.14,90,-6],[40,-3.46,4.14,86,-6],
@@ -784,6 +904,12 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     [97,.22,4.23,-859,-7],[98,0,5.25,-900,-6],
     [99.1,0,6.15,-877,-21],[100,-.42,6.38,-909,-27]
   ]
+  // Share the depth spline across the exterior and walk so forward speed
+  // doesn't fall to zero when the camera switches to heading and pitch.
+  const approachDepth=[
+    ...keys.slice(0,-1).map(key=>[key[0]/.019,key[3]]),
+    ...walk.slice(0,4).map(key=>[key[0],key[2]]),
+  ]
   function sample(p:number,k:number,keys:number[][]){
     let i=0
     while(i<keys.length-2&&keys[i+1][0]<p)i++
@@ -797,10 +923,45 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     return T.MathUtils.lerp(a[k],b[k],u*u*(3-2*u))+duration*u*(1-u)*((1-u)*slope(i)-u*slope(i+1))
   }
   let width=0,height=0,last=-1,waves=0
+  let warmTimer=0,warmed=false
+  const uploaded=new WeakMap<T.Texture,number>()
+  let uploadTimer=0
+  function prepareMaps(){
+    if(!renderer||typeof document!=='undefined'||!view().visible||view().moving||lightWalk)return
+    // Imported furniture can arrive after the initial shader warmup.
+    travelLight.warm(renderer,camera,[...construction.keys()])
+    const queue=new Set<T.Texture>()
+    for(const node of construction.keys())node.traverse(obj=>{
+      if(!(obj instanceof T.Mesh))return
+      const map=obj.material.map
+      if(map instanceof T.Texture&&map.image&&uploaded.get(map)!==map.version)queue.add(map)
+    })
+    const maps=queue.values()
+    function upload(){
+      uploadTimer=0
+      if(!view().visible||view().moving||lightWalk)return
+      const next=maps.next()
+      if(next.done)return
+      const map=next.value
+      renderer.initTexture(map)
+      uploaded.set(map,map.version)
+      uploadTimer=self.setTimeout(upload,24)
+    }
+    clearTimeout(uploadTimer)
+    uploadTimer=self.setTimeout(upload,24)
+  }
+  const gl=context
+  let waveFence:WebGLSync|null=null
   function ripple(){
-    if(!view().visible||view().reduced||view().moving||pending||!width)return
+    if(!gl||!('ripple' in lighting)||!view().visible||view().reduced||view().moving||pending||!width)return
+    // A decorative water frame must never queue behind another GPU frame.
+    if(waveFence){
+      if(gl.clientWaitSync(waveFence,0,0)===gl.TIMEOUT_EXPIRED)return
+      gl.deleteSync(waveFence)
+    }
     outdoors.update(performance.now(),false)
-    lighting.draw(1)
+    lighting.ripple(outdoors.ripples)
+    waveFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
   }
   function render(progress:number,w:number,h:number){
     const p=Math.min(1,progress*1.9), time=progress*100
@@ -813,7 +974,7 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     }
     const ratio=w/h,portrait=ratio<1.15
     camera.aspect=ratio
-    camera.fov=52+13*ease(.49,.605,p)
+    camera.fov=52+13*ease(.455,.57,p)
     camera.updateProjectionMatrix()
     const settle=ease(.002,.132,p)
     const startHeight=portrait?Math.max(46,24/ratio):Math.max(25,50/ratio)
@@ -834,12 +995,13 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     aim.set(focus,lift,focusZ+radius*.045*(1-settle))
     eye.set(focus+Math.sin(angle)*Math.sin(tilt)*radius,lift+radius*Math.cos(tilt),aim.z+Math.cos(angle)*Math.sin(tilt)*radius)
     const blend=ease(.37,.465,p)
-    eye.lerp(new T.Vector3(sample(p,1,keys),sample(p,2,keys),sample(p,3,keys)),blend)
+    const depth=time<=33?sample(time,1,approachDepth):sample(time,2,walk)
+    eye.lerp(new T.Vector3(sample(p,1,keys),sample(p,2,keys),depth),blend)
     aim.lerp(new T.Vector3(sample(p,4,keys),sample(p,5,keys),sample(p,6,keys)),blend)
     if(time>=30){
-      const x=sample(time,1,walk),z=sample(time,2,walk)
+      const x=sample(time,1,walk)
       const y=1.63+(time>=75.8?level:0)
-      eye.set(x,time<32?1.17+.46*ease(30,32,time):y,z)
+      eye.set(x,y,depth)
       // Ease changes of gaze without changing the lens position at narrow doors.
       const look=(axis:number)=>{
         const r=Math.min(.44,Math.abs(time-57),Math.abs(time-75.8),time-30,100-time)
@@ -857,14 +1019,37 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     }
     camera.position.copy(eye);camera.lookAt(aim)
     camera.rotateZ(.048*(1-settle))
-    for(const {node,from,to} of phases){
+    const moving=view().moving
+    const indoors=time>=28&&time<=97.8
+    lightWalk=!!renderer&&((moving&&time>=21.1)||(slowWalk&&indoors))
+    const lean=moving||lightWalk
+    motionDetail.select(moving)
+    landscape(lean)
+    for(const {scan,standIn} of pots){
+      standIn.visible=lean||!scan.children.length
+      scan.visible=!standIn.visible
+    }
+    for(const {node,from,to,detailFrom,detailUntil} of phases){
       const a=from===to?1:ease(from,to,p)
-      node.visible=a>.001;node.scale.y=Math.max(a,.001)
+      const preview=construction.get(node)
+      // Stagger detail by sightline, independently of the construction clock.
+      const distant=time<detailFrom||time>detailUntil||(!doors.includes(node)&&(
+        (node.position.y>=level-.26&&time<62)||
+        (node.position.y<=0&&time>70)
+      ))
+      const simplified=lean&&distant&&!!preview
+      node.visible=a>.001&&!simplified
+      node.scale.y=Math.max(a,.001)
+      if(preview){
+        preview.visible=simplified&&a>.001
+        preview.scale.y=node.scale.y
+      }
     }
     garden.node.scale.x=garden.node.scale.z=ease(.36,.399,p)
     doors.forEach((door,i)=>door.position.x=(i%2?1:-1)*1.05*(i<2?ease(.528,.595,p):ease(94.8,97.65,time)))
-    lighting.interior(ease(30,32.8,time)*(1-ease(96,98,time)))
+    lighting.interior(ease(28,34,time)*(1-ease(96,98,time)))
     const upstairs=ease(64,73,time)
+    if(livingLamp)livingLamp.intensity=2.1*ease(28,34,time)*(1-upstairs)
     for(const lamp of lamps){
       if(lamp.position.x===-2)lamp.color.set(0xffc486).lerp(new T.Color(0xffdcaa),upstairs)
       lamp.position.y=2.43+level*upstairs
@@ -878,24 +1063,49 @@ export function buildScene(canvas:HTMLCanvasElement|OffscreenCanvas,view:()=>Vie
     light.intensity=1.14-.45*outside
     fog.near-=outside*8
     fog.far-=outside*12
-    outdoors.update(performance.now(),true,view().moving)
-    const animate=!!renderer&&!view().moving&&!view().reduced&&((time>21&&time<24.2)||time>97.8)
-    if(animate&&!waves)waves=self.setInterval(ripple,1000/20)
+    outdoors.update(performance.now(),true,lean)
+    const animate=!!gl&&"canCachePool" in lighting&&lighting.canCachePool&&!moving&&!view().reduced&&((time>21&&time<24.2)||time>97.8)
+    if(animate&&!waves)waves=self.setInterval(ripple,1000/12)
     if(!animate&&waves){clearInterval(waves);waves=0}
-    // Retain cached shadows between phases instead of rebuilding them on
-    // every camera step or recompiling materials whenever scrolling stops.
-    const moving=view().moving
-    if(renderer&&p>.04){
-      const change=Math.floor(last*18)!==Math.floor(p*18)
-      renderer.shadowMap.needsUpdate ||= last<=.04||(!moving&&p<.61)||(change&&Math.min(p,last)<.61)
-    }
+    // No house geometry is visible on the drafting table.
+    if(renderer)renderer.shadowMap.enabled=p>.04&&!lean
     last=p
     bounce.update(ease(.31,.45,p))
     const shade=ease(.35,.46,p)
-    lighting.draw(shade,moving)
+    if(renderer)renderer.shadowMap.needsUpdate=!lean&&p>.04
+    const started=performance.now()
+    if(lightWalk&&renderer)travelLight.draw(renderer,camera)
+    else lighting.draw(shade,moving,animate)
+    // On drivers with long shader stalls, don't build a second set of
+    // shadow and postprocessing programs on every stop of the walkthrough.
+    if(indoors&&performance.now()-started>100)slowWalk=true
+    if(!warmed){
+      clearTimeout(warmTimer)
+      if(indoors)warmed=true
+      else if(!moving&&time<28&&view().visible){
+        warmTimer=self.setTimeout(()=>{
+          if(view().moving||!view().visible)return
+          warmed=true
+          prepareMaps()
+        },350)
+      }
+    }
+    if(animate&&!outdoors.syncPool(camera)){
+      clearInterval(waves)
+      waves=0
+    }
+    if(animate&&gl){
+      if(waveFence)gl?.deleteSync(waveFence)
+      waveFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
+    }
   }
   function dispose(){
+    clearTimeout(warmTimer)
+    clearTimeout(uploadTimer)
     clearInterval(waves)
+    motionDetail.dispose()
+    travelLight.dispose()
+    if(waveFence)gl?.deleteSync(waveFence)
     outdoors.dispose()
     clearTimeout(pending)
     finishes.disposeMaps()

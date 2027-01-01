@@ -1,0 +1,98 @@
+.fs main > section:not(#tour,#interiors) {scroll-margin-top:65px}
+.fs .studio-skip {position:fixed;z-index:12;left:12px;top:12px;padding:12px 20px;background:var(--cream);color:var(--ink);transform:translateY(-200%)}
+.fs .studio-skip:focus {transform:none}
+.fs-header nav {gap:2.2vw}
+.fs .studio-section,.fs #process.studio-section {
+  display:grid;grid-template-columns: .8fr 1.2fr;gap:7vw;align-items:center;
+  padding:clamp(76px,8vw,160px) var(--edge);height:auto
+}
+.fs .studio-section > * {min-width:0}
+.fs .studio-paper,.fs #process {color:var(--ink);background:#f3efe6}
+.fs #process {border-top:1px solid #d4ccbd}
+.fs .studio-section h2 {font-size:clamp(44px,5.5vw,114px);margin:2.5vw 0}
+.fs .studio-paper em,.fs #process em {color:#886446}
+.fs .studio-intro p,.fs .studio-section figcaption,.fs .studio-paths p,.fs details p {
+  font-size:clamp(15px,1.1vw,20px);line-height:1.6;letter-spacing:-.018em
+}
+.fs .studio-intro p {max-width:35em}
+.fs .studio-paths {display:grid;grid-template-columns:1fr 1fr;gap:6vw}
+.fs .studio-paths a {border-top:1px solid #fff5;padding:26px 0 12px}
+.fs .studio-paths span,.fs .studio-section label,.fs .studio-lot b {
+  font:500 11px/1.4 'Inter Variable',sans-serif;text-transform:uppercase;letter-spacing:.12em
+}
+.fs .studio-paths span {color:var(--sand)}
+.fs .studio-paths strong {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:clamp(23px,2.4vw,50px);font-weight:450;letter-spacing:-.045em;margin:18px 0 8px}
+.fs .studio-paths a:hover strong {color:var(--sand)}
+.fs .studio-paths svg {width:1em;height:1em}
+.fs .studio-paths p,.fs .studio-plot .studio-intro p {color:#d0cfc3}
+.fs .studio-section figure {margin:0}
+.fs .studio-section figcaption {display:grid;grid-template-columns:1fr 1fr;gap:2vw;margin-top:22px;color:#504e44}
+.fs .studio-section figcaption strong {display:block;color:#262720;font-weight:600}
+.fs .studio-choices,.fs .studio-fields {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:32px 0}
+.fs .studio-fields {grid-template-columns:repeat(3,1fr)}
+.fs .studio-section label {display:block;min-width:0}
+.fs .studio-section :is(select,input[type=number]){
+  display:block;width:100%;border:0;border-bottom:1px solid currentColor;border-radius:0;
+  padding:14px 0;background:transparent;color:inherit;font:450 16px/1.3 'Inter Variable',sans-serif;
+  letter-spacing:-.035em;min-height:48px
+}
+.fs .studio-section select {cursor:pointer}
+.fs .studio-section option {background:#fff;color:#191b19}
+.fs .studio-compare {position:relative;aspect-ratio:1.6;overflow:hidden;background:#deddd3}
+.fs .studio-compare img,.fs .studio-compare input {position:absolute;inset:0;width:100%;height:100%;margin:0}
+.fs .studio-compare input {opacity:0;cursor:ew-resize;touch-action:pan-y}
+.fs .studio-compare:focus-within {outline:2px solid #886446;outline-offset:5px}
+.fs .studio-compare div {position:absolute;top:0;bottom:0;width:2px;background:var(--cream);box-shadow:0 0 3px #17181660}
+.fs .studio-compare svg {position:absolute;top:50%;transform:translate(-50%,-50%);background:var(--cream);border-radius:50%;padding:10px;width:46px;height:46px}
+.fs .studio-photo {width:100%;aspect-ratio:1.4;display:block;object-fit:cover;background:white}
+.fs .studio-photo.drawing {object-fit:contain}
+.fs #process figcaption {grid-template-columns:1fr 2.4fr}
+.fs .studio-steps button {width:100%;display:flex;align-items:center;gap:20px;padding:20px 0;border-bottom:1px solid #191b1938;font-size:clamp(19px,1.8vw,36px);letter-spacing:-.04em;text-align:left}
+.fs .studio-steps small {font-size:12px;letter-spacing:.06em}
+.fs .studio-steps svg {margin-left:auto;opacity:0}
+.fs .studio-steps button:is(:hover,[aria-pressed=true]) {color:#805736}
+.fs .studio-steps [aria-pressed=true] svg {opacity:1}
+.fs #plot {background:#293930}
+.fs .studio-grid {
+  position:relative;display:grid;place-items:center;text-align:center;padding:68px 48px 104px;
+  background:linear-gradient(#fbf1d912 1px,transparent 1px),linear-gradient(90deg,#fbf1d912 1px,transparent 1px),#203128;
+  background-size:28px 28px;border:1px solid #fff2;min-height:320px;container-type:inline-size
+}
+.fs .studio-grid > small {position:absolute;bottom:20px;left:10px;right:10px;color:#cecfc2;font-size:12px}
+.fs .studio-lot {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#ebdaae12;border:1px solid var(--sand);width:min(100%,360px);max-height:360px}
+.fs .studio-lot span,.fs .studio-lot b {position:absolute;color:var(--sand)}
+.fs .studio-lot span:first-child {bottom:calc(100% + 10px)}
+.fs .studio-lot span:nth-child(2) {left:calc(100% + 12px);writing-mode:vertical-rl}
+.fs .studio-lot strong {font-size:clamp(19px,6.6cqw,38px);letter-spacing:-.04em;font-weight:450;overflow-wrap:anywhere}
+.fs .studio-lot b {top:calc(100% + 10px);padding:9px;width:100%;border-block:1px dashed #fff6}
+.fs #questions {align-items:start}
+.fs details {border-bottom:1px solid #191b1938}
+.fs summary {list-style:none;display:flex;justify-content:space-between;align-items:center;gap:24px;cursor:pointer;padding:24px 0;font-size:clamp(19px,1.65vw,32px);line-height:1.25;letter-spacing:-.035em}
+.fs summary::-webkit-details-marker {display:none}
+.fs summary svg {flex:none}
+.fs details[open] svg {transform:rotate(45deg)}
+.fs details p {padding:0 38px 24px 0;max-width:50em}
+.fs details a {text-decoration:underline}
+.fs .studio-links {display:flex;flex-wrap:wrap;justify-content:flex-start;gap:18px 3vw;padding-bottom:36px;margin-bottom:36px;border-bottom:1px solid #fff3}
+.fs .studio-links a:hover {color:var(--sand)}
+@media(min-width:801px) and (max-width:1080px){
+  .fs-header nav {gap:1.55vw;font-size:12px}
+  .fs-header nav a::before {left:-9px;width:4px;height:4px}
+  .fs-header .fs-start {font-size:12px;padding:12px}
+  .fs .studio-choices {grid-template-columns:1fr}
+}
+@media(max-width:800px){
+  .fs .studio-section,.fs #process.studio-section {grid-template-columns:1fr;gap:32px}
+  .fs .studio-section h2 {font-size:clamp(46px,11vw,80px);margin:28px 0}
+  .fs .studio-steps button {padding:14px 0}
+  .fs .studio-choices {margin-bottom:0}
+  .fs .studio-section figcaption {gap:16px}
+  .fs .studio-links {display:grid;grid-template-columns:1fr 1fr;font-size:14px}
+}
+@media(max-width:560px){
+  .fs .studio-paths,.fs #process figcaption {grid-template-columns:1fr;gap:14px}
+  .fs .studio-section figcaption {font-size:14px}
+  .fs .studio-section select {font-size:15px}
+  .fs .studio-grid {padding-inline:42px}
+  .fs .studio-lot {max-height:300px}
+}
