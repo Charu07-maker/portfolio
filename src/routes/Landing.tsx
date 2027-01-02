@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpRight, Menu, Plus, X } from 'lucide-react'
 import { clamp, ease, followScroll } from '../tour/progress'
+import { createLoungeShot } from '../tour/loungeShot'
+import '../tour/loungeShot.css'
 import { startTour } from '../tour/startTour'
 import { InteriorStory } from '../tour/InteriorStory'
 import '@fontsource-variable/archivo/standard.css'
@@ -93,7 +95,9 @@ export function Landing() {
     const get = (selector: string) => el.querySelector<HTMLElement>(selector)!
     const tour = get('#tour')
     const stage = get('.fs-stage')
-    const house = startTour(get('.fs-desk'),()=>setTourReady(true))
+    const onReady = () => setTourReady(true)
+    const house = startTour(get('.fs-desk'),onReady)
+    const lounge = createLoungeShot(get('.fs-lounge'),onReady)
     const hero = get('.fs-hero')
     const sections = navigation.map(name => get('#' + name.toLowerCase()))
     const motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -115,7 +119,7 @@ export function Landing() {
       if (current !== target) frame = requestAnimationFrame(render)
       const t = motion.matches ? 0 : current
       if (previous !== t && scrollY < span + h) {
-        house.render(t,w,h)
+        if (!lounge.render(t,w,h)) house.render(t,w,h)
         previous = t
         const next = chapters.reduce((best,stop,i) =>
           Math.abs(stop.at-t)<Math.abs(chapters[best].at-t)?i:best,0)
@@ -151,6 +155,13 @@ export function Landing() {
     // The homepage mounts asynchronously, after the browser's fragment lookup.
     const destination=document.getElementById(location.hash.slice(1))
     if(destination && el.contains(destination))destination.scrollIntoView({behavior:'instant'})
+    // Preview links use the original stops, without adding any scroll distance.
+    const preview = location.hash === '#kitchen' ? 'Kitchen' :
+      location.hash === '#living-room' ? 'Living room' : undefined
+    if (preview && !motion.matches) {
+      const stop = chapters.find(item => item.place === preview)!
+      window.scrollTo({ top: stop.at * (tour.offsetHeight - stage.offsetHeight), behavior:'instant' })
+    }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(el)
@@ -159,6 +170,7 @@ export function Landing() {
     document.addEventListener('visibilitychange', update)
     motion.addEventListener('change', resize)
     return () => {
+      lounge.dispose()
       house.dispose()
       observer.disconnect()
       cancelAnimationFrame(frame)
@@ -194,6 +206,7 @@ export function Landing() {
       <section id="tour" aria-label="Two-storey house walkthrough">
         <div className="fs-stage">
           <div className="fs-desk" role="img" aria-label={tourReady ? chapters[chapter].caption : chapters[0].caption} />
+          <div className="fs-lounge" aria-hidden="true" />
           <div className="fs-vignette" />
           <div className="fs-caption fs-hero">
             <h1><Wordmark/></h1>
