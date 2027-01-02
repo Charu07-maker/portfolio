@@ -3,6 +3,7 @@ import {ArrowDown, Check, Droplets, Flame, RotateCcw, Wind, Zap} from 'lucide-re
 import {clamp, ease, followScroll} from './progress'
 import {detailStep, finishDemo, steps, stops} from './detailProgress'
 import bounds from './finishBounds.json'
+import {ServiceDiagram, ServiceKey, PlumbingDiagram, waterViews} from './ServiceDiagram'
 import paths from './servicePaths.json'
 import './interiorStory.css'
 
@@ -17,10 +18,10 @@ const finishes=[
 ]
 const surfaces = ['wall','floor','vanity','basin','tap'] as const
 const systems=[
-  {name:'Plumbing', icon:Droplets, lines:['supply','drain'], text:'Blue lines carry water from the roof tank. Orange lines show where wastewater leaves the house.'},
-  {name:'Electrical', icon:Zap, lines:['power'], text:'Follow the yellow lines from the distribution board to each floor.'},
-  {name:'Fire safety', icon:Flame, lines:['alarm'], text:'Red lines connect the alarm points in the rooms and hallway.'},
-  {name:'Ventilation', icon:Wind, lines:['air'], text:'Mint green lines trace the path of fresh air between openings on opposite walls.'},
+  {name:'Plumbing', icon:Droplets, lines:[], text:waterViews[0][1]},
+  {name:'Electrical', icon:Zap, lines:['power'], text:'Trace the feed between floor boards, then follow the branches to lights and sockets.'},
+  {name:'Fire safety', icon:Flame, lines:['alarm'], text:'Follow the alarm network from room detectors to hallway sounders and the ground-floor panel.'},
+  {name:'Ventilation', icon:Wind, lines:['air'], text:'Fresh air enters from the left and front. Follow the arrows to the right and rear outlets.'},
 ] as const
 
 function Bathroom({choices}:{choices:number[]}) {
@@ -70,21 +71,12 @@ function Plumbing({step}:{step:number}){
   </div>
 }
 
-function Cutaway({system}:{system:number}){
+function Cutaway({system,waterView}:{system:number,waterView:number}){
   return <div className="id-model">
     <img src={base+'network.webp'} alt="Two floors of the villa separated to show service routes" decoding="async"/>
     <svg viewBox="0 0 1500 1000" fill="none" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      {systems[system].lines.map(name=><g key={name} className={'id-route '+name}>
-        {paths[name].map((d,i)=>{
-          const [x,y]=d.slice(1).split(' ')[0].split(',')
-          return <g key={i}>
-            <path d={d} stroke="#392c21" strokeOpacity=".49" strokeWidth="11"/>
-            <path d={d} stroke="currentColor" strokeWidth="7"/>
-            <path className="id-current" stroke="#fffaf1" strokeWidth="3" d={d}/>
-            <circle cx={x} cy={y} r="9" fill="currentColor" stroke="#fff" strokeWidth="2"/>
-          </g>
-        })}
-      </g>)}
+      {system===0?<PlumbingDiagram view={waterView}/>:systems[system].lines.map(name=>
+        <ServiceDiagram key={name} kind={name}/>)}
     </svg>
   </div>
 }
@@ -95,6 +87,8 @@ export function InteriorStory(){
   const [step,setStep]=useState(0)
   const [demo,setDemo]=useState(()=>finishDemo(0))
   const [custom,setCustom]=useState<ReturnType<typeof finishDemo>|null>(null)
+  const [bathDetail,setBathDetail]=useState(false)
+  const [waterView,setWaterView]=useState(0)
   const [system,setSystem]=useState(0)
   const {active,choices}=custom??demo
   const reducedStep=useRef(0)
@@ -111,7 +105,7 @@ export function InteriorStory(){
       if(t===lastPos)return
       lastPos=t
       const next=detailStep(t)
-      if(next!==previous){setStep(next);previous=next}
+      if(next!==previous){setStep(next);if(next===0||next===3)setBathDetail(false);previous=next}
       const example=finishDemo(t)
       const key=example.choices.join('')
       if(key!==lastKey){setDemo(example);lastKey=key}
@@ -187,13 +181,15 @@ export function InteriorStory(){
     if(reduced)update.current()
     else window.scrollTo({top:scrollY+el.getBoundingClientRect().top+stops[index]*span,behavior:'smooth'})
   }
+  const pipeStop=step===1||step===2
+  const wholeHome=pipeStop&&!bathDetail
   const selected=finishes[active]
   return <section ref={root} id="interiors" aria-label="Bathroom finishes and concealed services">
-    <div className="id-stage" data-step={step}>
+    <div className="id-stage" data-step={step} data-home={wholeHome}>
       {ready&&<div className="id-media" aria-hidden="true">
         <Bathroom choices={choices}/>
         <Plumbing step={step}/>
-        <Cutaway system={system}/>
+        <Cutaway system={pipeStop?0:system} waterView={pipeStop?step:waterView}/>
       </div>}
       <div className="id-shade"/>
       <div className="id-copy" key={step}>
@@ -220,11 +216,18 @@ export function InteriorStory(){
           <div className="id-utilities" role="group" aria-label="Explore another service">
             {systems.map(({name,icon:Icon},i)=><button key={name} aria-label={name} title={name} aria-pressed={system===i} onClick={()=>setSystem(i)}><Icon size={20} strokeWidth={1.5}/></button>)}
           </div>
-          <div aria-live="polite"><strong>{systems[system].name}</strong><p>{systems[system].text}</p></div>
+          <div aria-live="polite"><strong>{systems[system].name}</strong><p>{system===0?waterViews[waterView][1]:systems[system].text}</p><ServiceKey system={system}/></div>
+          {system===0&&<div className="id-water-controls" role="group" aria-label="Water routes">
+            {waterViews.map(([label],i)=><button key={label} aria-pressed={waterView===i} onClick={()=>setWaterView(i)}>{label}</button>)}
+          </div>}
         </>:<>
-          <div className="fs-label">Beneath the surface</div>
+          <div className="fs-label">{wholeHome?'Whole house plumbing':'Beneath the surface'}</div>
           <h2>{step===1?<>Water <br/><em>supply.</em></>:<em>Drainage.</em>}</h2>
-          <p>{step===1?'Follow the blue line from the roof tank through the bathroom wall to the tap.':'Water drains from the basin through the curved trap and into the main waste pipe.'}</p>
+          <p aria-live="polite">{wholeHome?waterViews[step][1]:step===1?'Follow the blue line from the roof tank through the bathroom wall to the tap.':'Water drains from the basin through the curved trap and into the main waste pipe.'}</p>
+          <div className="id-water-controls id-scope" role="group" aria-label="Plumbing view">
+            <button aria-pressed={wholeHome} onClick={()=>setBathDetail(false)}>Whole house</button>
+            <button aria-pressed={bathDetail} onClick={()=>setBathDetail(true)}>Bathroom detail</button>
+          </div>
         </>}
       </div>
       <div className="id-rail" role="group" aria-label="Interior and plumbing views">

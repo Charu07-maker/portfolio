@@ -56,10 +56,10 @@ body:has(.fs)::before {display:none}
 .fs-feature p {font-size:clamp(16px,1.25vw,26px); line-height:1.6; letter-spacing:-.02em}
 .fs #features .fs-label {margin-bottom:5vw}
 .fs-feature {border-bottom:1px solid #fff3}
-.fs-feature button {display:flex; width:100%; text-align:left; align-items:center; padding:2.1vw 0; text-transform:inherit}
-.fs-feature button:hover,.fs-feature [aria-expanded=true] {color:var(--sand)}
+.fs-feature h3 button {display:flex; width:100%; text-align:left; align-items:center; padding:2.1vw 0; text-transform:inherit}
+.fs-feature h3 button:hover,.fs-feature [aria-expanded=true] {color:var(--sand)}
 .fs-feature small {font:400 14px 'Inter Variable',sans-serif; width:11vw; letter-spacing:0}
-.fs-feature svg {margin-left:auto; width:2.5vw; height:auto; transition:transform .35s}
+.fs-feature h3 svg {margin-left:auto; width:2.5vw; height:auto; transition:transform .35s}
 .fs-feature [aria-expanded=true] svg {transform:rotate(45deg)}
 .fs-feature p {margin:0 0 3vw 11vw; max-width:42em}
 .fs-call {position:relative; display:flex; align-items:end; height:78vh; padding:6vw var(--edge); overflow:hidden}
@@ -81,8 +81,8 @@ body:has(.fs)::before {display:none}
   .fs-story p {max-width:84%}
   .fs-stops {right:calc(var(--edge) - 11px)}
   .fs-feature h3 {font-size:5vw}
-  .fs-feature svg {width:24px}
-  .fs-feature button {padding:24px 0}
+  .fs-feature h3 svg {width:24px}
+  .fs-feature h3 button {padding:24px 0}
   .fs #studio,.fs #features {padding-block:110px}
   .fs #studio h2 {margin:38px 0}
   .fs footer p {max-width:60%}

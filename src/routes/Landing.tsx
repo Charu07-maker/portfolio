@@ -9,6 +9,7 @@ import '@fontsource/instrument-serif/latin-400-italic.css'
 import '../tour/tour.css'
 import { DesignComparison, PlotSize, Questions } from './StudioSections'
 import './studioSections.css'
+import { FeatureDemo, useSampleDesign } from './FeatureDemo'
 
 const navigation = ['Tour', 'Interiors', 'Studio', 'Designs', 'Process', 'Features', 'Plot']
 const chapters = [
@@ -84,7 +85,8 @@ export function Landing() {
   const [tourReady,setTourReady]=useState(false)
   const [chapter, setChapter] = useState(0)
   const [step,setStep] = useState(0)
-  const [expanded, setExpanded] = useState(-1)
+  const design = useSampleDesign()
+  const [expanded, setExpanded] = useState(0)
 
   useLayoutEffect(() => {
     const el = root.current!
@@ -238,10 +240,18 @@ export function Landing() {
       <section id="features">
         <div className="fs-label">Studio features</div>
         {features.map(([label,body],i) => <div className="fs-feature" key={label}>
-          <h3><button onClick={() => setExpanded(expanded === i ? -1 : i)} aria-expanded={expanded === i} aria-controls={'detail-'+i}>
+          <h3><button onClick={event => {
+            const heading=event.currentTarget
+            setExpanded(expanded === i ? -1 : i)
+            requestAnimationFrame(()=>{
+              if(heading.getBoundingClientRect().top<80)heading.scrollIntoView({block:'start'})
+            })
+          }} aria-expanded={expanded === i} aria-controls={'detail-'+i}>
             <small>0{i+1}</small>{label}<Plus strokeWidth={1.3}/>
           </button></h3>
-          <p hidden={expanded !== i} id={'detail-'+i}>{body}</p>
+          <div hidden={expanded !== i} id={'detail-'+i}>
+            <FeatureDemo design={design} index={i} body={body} jump={jump}/>
+          </div>
         </div>)}
       </section>
       <ProjectStudy/>

@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
 import sharp from 'sharp'
 import {detailStep, finishDemo, steps, stops} from '../src/tour/detailProgress.ts'
 
@@ -29,7 +30,7 @@ test('The finish preview changes each surface once and unwinds to the initial ba
 })
 
 const readJson=name=>JSON.parse(readFileSync(new URL('../src/tour/'+name+'.json',import.meta.url)))
-const layer=name=>sharp(new URL('../public/tour/detail/'+name+'.webp',import.meta.url).pathname)
+const layer=name=>sharp(fileURLToPath(new URL('../public/tour/detail/'+name+'.webp',import.meta.url)))
 test('All finish layers fit the room and the transparent cutaway aligns with its background',async()=>{
   const {width,height}=await layer('bath0').metadata()
   for(const [name,[left,top,w,h]] of Object.entries(readJson('finishBounds'))){

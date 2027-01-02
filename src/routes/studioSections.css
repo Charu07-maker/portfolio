@@ -96,3 +96,37 @@
   .fs .studio-grid {padding-inline:42px}
   .fs .studio-lot {max-height:300px}
 }
+
+/* Studio feature studies */
+.fs-feature h3 button {scroll-margin-top:90px; transition:color .25s}
+.fs-feature h3 small {transition:transform .25s}
+.fs-feature h3 button:is(:hover,[aria-expanded=true]) small {transform:translateX(6px)}
+.fs-feature:has([aria-expanded=true]) {border-color:var(--sand)}
+.fs-feature .fd {display:grid;grid-template-columns:1fr 1fr;gap:5vw;margin:0 0 3vw 11vw;align-items:center;animation:fd-in .32s ease-out}
+.fs-feature .fd p {margin:0 0 24px;color:#deded3;max-width:43ch}
+.fd-info label,.fd-info a,.fd-info button {font-size:14px}
+.fd-info input {display:block;width:100%;margin:16px 0;accent-color:var(--sand);cursor:pointer}
+.fd-options {display:flex;gap:8px;flex-wrap:wrap}
+.fs .fd-options button {border:1px solid #fff4;border-radius:40px;padding:10px 17px;transition:background .2s,color .2s}
+.fs .fd-options button:hover {border-color:var(--sand)}
+.fs .fd-options [aria-pressed=true] {background:var(--sand);color:var(--ink)}
+.fs .fd-info :is(a,.fd-go) {display:inline-flex;gap:10px;align-items:center;color:var(--sand);margin-top:18px;border-bottom:1px solid;padding-bottom:5px}
+.fd-info svg {width:17px;height:17px}
+.fd-board {background-color:#222622;background-image:linear-gradient(#ffffff07 1px,transparent 1px),linear-gradient(90deg,#ffffff07 1px,transparent 1px);background-size:22px 22px;border:1px solid #fff2;padding:22px;display:grid;grid-template-columns:45% 1fr;align-items:center;gap:6%;font-size:13px;color:#c3c5ba}
+.fd-board>svg {width:100%;height:clamp(170px,16vw,290px);color:var(--sand)}
+.fd-board strong {display:block;font:italic 400 clamp(28px,3vw,60px)/1 'Instrument Serif',serif;color:var(--sand);margin-bottom:12px}
+.fd-sheet {background:var(--cream);padding:14px;color:var(--ink);transform:rotate(-3deg);font-size:12px;box-shadow:5px 5px #bfa783}
+.fd-sheet div {padding:6px 0;border-bottom:1px solid #191b1930}
+.fd-route {stroke-dasharray:13 8;animation:fd-flow 1.2s linear 3}
+@keyframes fd-flow {to {stroke-dashoffset:-42}}
+@keyframes fd-in {from {opacity:0;transform:translateY(8px)}}
+@media(max-width:850px){
+ .fs-feature .fd {grid-template-columns:1fr;margin:0 0 28px;gap:20px}
+ .fd-board {padding:15px}
+ .fs .fd-options button {padding:10px 13px}
+}
+@media(prefers-reduced-motion:reduce){
+ .fs-feature .fd,.fd-route {animation:none}
+ .fs-feature h3 small {transition:none}
+}
+.fs #features {scroll-margin-top:64px}

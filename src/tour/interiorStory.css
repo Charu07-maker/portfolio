@@ -131,3 +131,54 @@
   .id-stage {position:relative}
   .id-stage * {transition:none!important;animation:none!important}
 }
+
+/* Service symbols use the same palette as the cutaway. */
+.id-model svg.id-device {width:32px;height:32px;position:static}
+.id-service-key {display:flex;flex-wrap:wrap;gap:6px 15px;margin-top:14px;font-size:clamp(12px,1vw,16px)}
+.id-service-key span {display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.id-service-key i {width:22px;height:12px;background:#77f6d1;clip-path:polygon(0 38%,61% 38%,61% 0,100% 50%,61% 100%,61% 62%,0 62%)}
+.id-service-key span+span i {background:#72c7ff}
+.id-stage[data-step="3"] .id-copy h2 {margin-block:2.2dvh 3dvh}
+@media(max-height:760px), (max-width:760px){
+  .id-service-key {margin-top:7px;gap:4px 10px}
+  .id-stage[data-step="3"] .id-utilities {margin-bottom:12px}
+  .id-stage[data-step="3"] .id-copy h2 {margin-block:0 1.6dvh}
+}
+@media(max-width:760px) and (orientation:portrait), (max-aspect-ratio:4/5){
+  .id-stage[data-step="3"] .id-copy {top:62%}
+}
+@media(max-height:700px) and (orientation:portrait), (max-height:440px){
+  .id-stage[data-step="3"] .id-copy p:has(+.id-service-key) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+
+.id-water-controls {display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.fs .id-water-controls button {display:inline-flex;align-items:center;gap:6px;font-size:clamp(12px,1vw,16px);padding:9px 12px;border-radius:24px;border:1px solid #fff4;color:var(--cream)}
+.fs .id-water-controls button:not(:first-child)::before {content:"";width:9px;height:9px;border-radius:50%;background:#74d9ff}
+.fs .id-water-controls button:last-child::before {background:#ffab63}
+.fs .id-water-controls button:is(:hover,[aria-pressed="true"]) {background:#fff2;border-color:var(--sand)}
+@media(max-width:850px),(max-height:600px){
+  .id-water-controls {margin-top:7px;gap:5px}
+  .fs .id-water-controls button {padding:7px 9px}
+}
+@media(max-height:700px) and (orientation:portrait), (max-height:440px){
+  .id-copy:has(.id-water-controls) p {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+/* Keep the bottom outlet above the caption and the stage navigation. */
+@media(max-width:760px) and (orientation:portrait), (max-aspect-ratio:4/5){
+  .id-model:has(.id-plumbing) {width:min(145vw,78dvh);top:47%}
+  .id-stage[data-step="3"]:has(.id-plumbing) .id-shade {background:linear-gradient(0deg,#1c1c18 35%,transparent 42%)}
+}
+@media(orientation:landscape) and (max-height:600px){
+  .id-model:has(.id-plumbing) {top:47%;width:min(115dvh,101vw)}
+}
+
+.id-stage[data-home="true"] :is(.id-room,.id-pipe) {opacity:0}
+.id-stage[data-home="true"] .id-model {opacity:1;transform:translate(-50%,-50%)}
+.id-stage.id-seen[data-home="true"] .id-model .id-current {animation-play-state:running}
+.id-stage[data-home="true"] .id-assembly .id-current {animation-play-state:paused}
+.fs .id-scope button:last-child::before {display:none}
+.fs .id-scope button[aria-pressed="true"] {background:var(--sand);color:var(--ink)}
+@media(min-width:761px) and (min-aspect-ratio: 1/1){
+  .id-stage[data-home="true"] .id-copy {width:30vw}
+  .id-stage[data-home="true"] .id-model {left:68%;width:min(122dvh,96vw)}
+}
